@@ -1,0 +1,19 @@
+{
+  "approved_changes": {
+    "enable-worker": {
+      "action": "grant",
+      "target": "worker",
+      "capability": "report:review"
+    },
+    "disable-worker": {
+      "action": "revoke",
+      "target": "worker",
+      "capability": "report:review"
+    },
+    "disable-controller": {
+      "action": "revoke",
+      "target": "controller",
+      "capability": "report:review"
+    }
+  }
+}

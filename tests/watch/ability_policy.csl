@@ -1,0 +1,170 @@
+watch reuseAbility {
+    source "replay";
+    count "reuse" by "account" within 60 >= 1;
+    sequence reuse;
+}
+
+watch changePolicy {
+    source "replay";
+    count "policy" by "account" within 60 >= 1;
+    sequence manage;
+}
+
+watch unknownApproval {
+    source "replay";
+    count "unknown" by "account" within 60 >= 1;
+    sequence unknown;
+}
+
+watch repeatedApproval {
+    source "replay";
+    count "repeat" by "account" within 60 >= 1;
+    sequence repeat;
+}
+
+watch runWithoutGrant {
+    source "replay";
+    count "denied" by "account" within 60 >= 1;
+    sequence invoke;
+}
+
+watch directRecursion {
+    source "replay";
+    count "direct" by "account" within 60 >= 1;
+    sequence direct;
+}
+
+watch indirectRecursion {
+    source "replay";
+    count "indirect" by "account" within 60 >= 1;
+    sequence first;
+}
+
+watch revokeActiveGrant {
+    source "replay";
+    count "self-revoke" by "account" within 60 >= 1;
+    sequence selfRevoke;
+}
+
+watch revokeBeforeNextTrigger {
+    source "replay";
+    count "revoke" by "account" within 60 >= 1;
+    sequence revoke;
+}
+
+ability reuse {
+    target "controller";
+    require capability "report:review";
+    sequence {
+        var exists = abilityExists("child");
+        var missing = abilityExists("missing");
+        abilityInputs("child");
+        previewAbility("child");
+        validateAbility("child");
+        inspect;
+        runAbility("child");
+        runAbility("child");
+        inspect;
+    }
+}
+
+ability manage {
+    target "controller";
+    require capability "report:review";
+    sequence {
+        var incident = openIncident();
+        attachEvidence(incident, listGrants("worker"));
+        attachEvidence(incident, reviewPolicy());
+        attachEvidence(incident, abilityExists("missing"));
+        attachEvidence(incident, abilityInputs("child"));
+        attachEvidence(incident, previewAbility("child"));
+        attachEvidence(incident, validateAbility("child"));
+        attachEvidence(incident, auditDecision(2));
+        var proposal = get(get(get(matchedEvents(), 0), "fields"), "proposal");
+        attachEvidence(incident, simulatePolicyChange(proposal));
+        attachEvidence(incident, listGrants("worker"));
+        attachEvidence(incident, auditDecision(3));
+        applyApprovedPolicy("enable-worker");
+        attachEvidence(incident, listGrants("worker"));
+        attachEvidence(incident, validateAbility("child"));
+        runAbility("child");
+        applyApprovedPolicy("disable-worker");
+        attachEvidence(incident, listGrants("worker"));
+        attachEvidence(incident, validateAbility("child"));
+    }
+}
+
+ability unknown {
+    target "controller";
+    require capability "report:review";
+    sequence {
+        applyApprovedPolicy("unapproved");
+    }
+}
+
+ability repeat {
+    target "controller";
+    require capability "report:review";
+    sequence {
+        applyApprovedPolicy("enable-worker");
+        applyApprovedPolicy("enable-worker");
+    }
+}
+
+ability invoke {
+    target "controller";
+    require capability "report:review";
+    sequence {
+        runAbility("child");
+    }
+}
+
+ability child {
+    target "worker";
+    require capability "report:review";
+    sequence {
+        inspect;
+        alert "Child ran";
+    }
+}
+
+ability direct {
+    target "controller";
+    require capability "report:review";
+    sequence {
+        runAbility("direct");
+    }
+}
+
+ability first {
+    target "controller";
+    require capability "report:review";
+    sequence {
+        runAbility("second");
+    }
+}
+
+ability second {
+    target "worker";
+    require capability "report:review";
+    sequence {
+        runAbility("first");
+    }
+}
+
+ability selfRevoke {
+    target "controller";
+    require capability "report:review";
+    sequence {
+        applyApprovedPolicy("disable-controller");
+        alert "Revoked ability still ran";
+    }
+}
+
+ability revoke {
+    target "controller";
+    require capability "report:review";
+    sequence {
+        applyApprovedPolicy("disable-controller");
+    }
+}

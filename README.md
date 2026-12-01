@@ -463,14 +463,16 @@ only write JSON records to stdout. All records follow the sequence's source orde
 Inside an ability sequence, use `var` to save results and call functions with
 ordinary CSL expression syntax. The host supplies `--rank` (default `9`) and
 the exact target/capability grant. Lower rank numbers unlock more functions.
-For example, Sequence 2 can use the Sequence 2, 3, and 6 sets listed below.
+For example, Sequence 2 can use the Sequence 2, 3, 5, and 6 sets listed below.
 
 | Required rank | Functions |
 | --- | --- |
 | 6 | `inspect()`, `triggerSummary()`, `matchedEvents()`, `eventTimeline()`, `exportReport()` |
+| 5 | `runAbility(name)`, `abilityExists(name)`, `abilityInputs(name)`, `validateAbility(name)`, `previewAbility(name)` |
 | 3 | `targetInfo()`, `isolate()`, `previewImpact()`, `recordContainmentReason(reason)`, `cancelContainmentIntent(id)` |
 | 2 | `listApprovedResponses()`, `previewResponse(name)`, `execute()`, `responseResult(id)`, `cancelResponseIntent(id)` |
 | 1 | `openIncident()`, `attachEvidence(id, evidence)`, `requestReview(id)`, `escalateIncident(id)`, `closeIncident(id)` |
+| 0 | `listGrants(target)`, `reviewPolicy()`, `simulatePolicyChange(change)`, `applyApprovedPolicy(changeId)`, `auditDecision(id)` |
 
 The summary identifies the rule, source, group, trigger time, count, and
 authorized target. Both event functions return the current group's matches in
@@ -481,8 +483,7 @@ Both return `nil` for an absent key or index.
 For each authorized target, a local `--policy <file>` may supply metadata,
 containment impact, and response descriptions. A response definition is a list
 of text steps. The `default_response` must name one of those definitions for
-`execute()` to create its simulation record. The policy file provides these
-descriptions. The CLI grant authorizes the ability.
+`execute()` to create its simulation record. Initial ability grants come from `--grant`.
 
 ```json
 {
@@ -496,6 +497,49 @@ descriptions. The CLI grant authorizes the ability.
   }
 }
 ```
+
+`runAbility(name)` runs the named ability in a fresh scope with the current
+trigger and matches. The called ability needs its own exact target and
+capability grant. Recursive calls and nesting beyond 32 active abilities
+produce runtime errors. `abilityExists(name)` checks the declaration.
+`abilityInputs(name)` returns its name, target, and required capability.
+`validateAbility(name)` checks whether the declaration exists and has its grant.
+`previewAbility(name)` returns the declared steps in order and reports whether
+the ability currently has its grant. Unknown names return `false` for existence
+and validation checks and `nil` for metadata and previews.
+
+`listGrants(target)` returns the target's current capabilities.
+`reviewPolicy()` returns the effective rank and grants and the pending approved
+change IDs. `simulatePolicyChange(change)` accepts a data object or JSON text,
+such as a proposal supplied in a recorded event field. The proposal has the
+same fields as each entry in `approved_changes` below. The result shows whether
+the exact grant would exist before and after the change and lists the declared
+abilities whose access would change.
+
+```json
+{
+  "approved_changes": {
+    "enable-review": {
+      "action": "grant",
+      "target": "workstation",
+      "capability": "report:review"
+    }
+  }
+}
+```
+
+The host supplies approved changes in the `--policy` file. A change can
+`grant` or `revoke` a single target/capability pair. To apply it, the active
+ability needs its own grant and a `policy:apply` grant for its target.
+`applyApprovedPolicy(changeId)` consumes the pending ID, returns the effect,
+and emits a `policy_change` record. Changes last for the current replay and
+take effect for later steps and watch triggers. Rank comes from `--rank`.
+
+`auditDecision(id)` reads a recorded authorization decision by its positive
+numeric ID, or returns `nil` if the ID is missing. A decision includes the
+operation, rank, context, outcome, and reason. Decisions for nested execution,
+ability validation, policy application, and runtime authorization denials also
+appear in the replay stream as `authorization_decision` records.
 
 `isolate()`, `execute()`, and `openIncident()` return local IDs. The records
 live for the replay session and are accessible to authorized abilities for
