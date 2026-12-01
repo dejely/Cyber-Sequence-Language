@@ -1,5 +1,7 @@
 //! Trigger-local native functions and replay-session simulation records.
 
+mod replay;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -62,6 +64,7 @@ pub(super) struct Session {
     policy: Policy,
     records: HashMap<String, Json>,
     next_id: u64,
+    replay: replay::ReplayState,
 }
 
 impl Session {
@@ -71,6 +74,7 @@ impl Session {
             policy,
             records: HashMap::new(),
             next_id: 1,
+            replay: replay::ReplayState::default(),
         }
     }
 }
@@ -78,11 +82,13 @@ impl Session {
 struct Activation {
     session: Rc<RefCell<Session>>,
     summary: Json,
-    matches: Json,
+    matches: Vec<Json>,
+    window: u32,
     target: String,
     output: Vec<Json>,
     containment_reason: Option<String>,
     containment_id: Option<String>,
+    alert: replay::AlertSettings,
 }
 
 #[derive(Clone, Copy)]
@@ -93,11 +99,31 @@ struct Operation {
 }
 
 const FUNCTIONS: &[(&str, u8, usize)] = &[
+    ("eventKind", 9, 0),
+    ("eventSource", 9, 0),
+    ("eventTime", 9, 0),
+    ("eventField", 9, 1),
+    ("hasField", 9, 1),
+    ("windowCount", 8, 0),
+    ("groupKey", 8, 0),
+    ("distinctCount", 8, 1),
+    ("eventRate", 8, 0),
+    ("thresholdCrossed", 8, 0),
+    ("alert", 7, 1),
+    ("setSeverity", 7, 1),
+    ("addAlertTag", 7, 1),
+    ("deduplicateAlert", 7, 1),
+    ("setCooldown", 7, 1),
     ("inspect", 6, 0),
     ("triggerSummary", 6, 0),
     ("matchedEvents", 6, 0),
     ("eventTimeline", 6, 0),
     ("exportReport", 6, 0),
+    ("sameAccount", 4, 2),
+    ("sameHost", 4, 2),
+    ("occurredBefore", 4, 2),
+    ("timeBetween", 4, 2),
+    ("correlateBy", 4, 1),
     ("targetInfo", 3, 0),
     ("isolate", 3, 0),
     ("previewImpact", 3, 0),
@@ -147,7 +173,8 @@ impl fmt::Display for RankedFunction {
 pub(super) fn run(
     ability: &AbilityDecl,
     summary: Json,
-    matches: Json,
+    matches: Vec<Json>,
+    window: u32,
     session: &Rc<RefCell<Session>>,
     output: &mut impl Write,
 ) -> io::Result<()> {
@@ -155,10 +182,12 @@ pub(super) fn run(
         session: Rc::clone(session),
         summary,
         matches,
+        window,
         target: ability.target.clone(),
         output: Vec::new(),
         containment_reason: None,
         containment_id: None,
+        alert: replay::AlertSettings::default(),
     }));
     let mut interpreter = Interpreter::default();
     let scope = interpreter.child_scope();
@@ -180,14 +209,7 @@ pub(super) fn run(
         let result = match step {
             AbilityStep::Alert(message) => {
                 let mut activation = activation.borrow_mut();
-                let mut record = activation.summary.clone();
-                record
-                    .as_object_mut()
-                    .expect("trigger summary object")
-                    .remove("target");
-                record["step"] = json!("alert");
-                record["message"] = json!(message);
-                activation.output.push(record);
+                activation.emit_alert(message, &mut session.borrow_mut().replay);
                 Ok(())
             }
             AbilityStep::Inspect | AbilityStep::Isolate | AbilityStep::Execute => {
@@ -263,7 +285,7 @@ impl Activation {
             "inspect" => self.emit("inspection", self.summary.clone()),
             "triggerSummary" => self.summary.clone(),
             // Replay already processes each source in timestamp order, including ties.
-            "matchedEvents" | "eventTimeline" => self.matches.clone(),
+            "matchedEvents" | "eventTimeline" => json!(self.matches),
             "exportReport" => self.emit(
                 "report",
                 json!({
@@ -362,7 +384,7 @@ impl Activation {
             "closeIncident" => {
                 json!(self.update_incident(&mut state, first()?, Some("closed"), None))
             }
-            _ => unreachable!("registered ranked operation"),
+            _ => return self.invoke_replay(operation.name, args, site, &mut state.replay),
         })
     }
 

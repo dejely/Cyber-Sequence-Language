@@ -1,0 +1,69 @@
+watch signIn {
+    source "signins";
+    count "failed" by "account" within 4 >= 2;
+    sequence measure;
+}
+
+watch device {
+    source "devices";
+    count "changed" by "account" within 4 >= 1;
+    sequence correlate;
+}
+
+watch note {
+    source "notes";
+    count "seen" by "account" within 4 >= 1;
+    sequence { alert "Recorded note"; }
+}
+
+ability measure {
+    target "local";
+    require capability "review";
+    sequence {
+        setSeverity("high");
+        addAlertTag("replay");
+        addAlertTag("replay");
+        deduplicateAlert("repeat");
+        setCooldown(4);
+        alert(eventSource() + ":" + eventKind());
+        alert("duplicate");
+        alert "also a duplicate";
+        inspect();
+        var metrics = openIncident();
+        attachEvidence(metrics, eventTime());
+        attachEvidence(metrics, eventField("host"));
+        attachEvidence(metrics, hasField("unknown"));
+        attachEvidence(metrics, eventField("unknown"));
+        attachEvidence(metrics, hasField("nullable"));
+        attachEvidence(metrics, eventField("nullable"));
+        attachEvidence(metrics, windowCount());
+        attachEvidence(metrics, groupKey());
+        attachEvidence(metrics, distinctCount("host"));
+        attachEvidence(metrics, distinctCount("nullable"));
+        attachEvidence(metrics, distinctCount("marker"));
+        attachEvidence(metrics, eventRate());
+        attachEvidence(metrics, thresholdCrossed());
+    }
+}
+
+ability correlate {
+    target "local";
+    require capability "review";
+    sequence {
+        var signals = correlateBy("account");
+        var a = get(signals, 0);
+        var b = get(signals, 1);
+        var c = get(signals, 2);
+        alert(get(a, "rule") + ":" + get(b, "rule") + ":" + get(c, "rule"));
+        var report = openIncident();
+        attachEvidence(report, sameAccount(a, c));
+        attachEvidence(report, sameHost(a, c));
+        attachEvidence(report, sameHost(a, b));
+        attachEvidence(report, occurredBefore(a, c));
+        attachEvidence(report, occurredBefore(c, a));
+        attachEvidence(report, timeBetween(c, a));
+        attachEvidence(report, correlateBy("missing"));
+        attachEvidence(report, timeBetween(a, b));
+        attachEvidence(report, occurredBefore(a, b));
+    }
+}

@@ -1,0 +1,12 @@
+{"source":"signins","kind":"failed","timestamp":0,"fields":{"account":7,"host":"same","marker":1}}
+{"source":"signins","kind":"failed","timestamp":1,"fields":{"account":"7","host":"same"}}
+{"source":"signins","kind":"failed","timestamp":2,"fields":{"account":7,"host":"same","nullable":null,"marker":"1"}}
+{"source":"notes","kind":"seen","timestamp":2,"fields":{"account":7}}
+{"source":"devices","kind":"changed","timestamp":3,"fields":{"account":7,"host":"same"}}
+{"source":"signins","kind":"failed","timestamp":4,"fields":{"account":7,"host":"other"}}
+{"source":"signins","kind":"failed","timestamp":6,"fields":{"account":7,"host":"other"}}
+{"source":"signins","kind":"failed","timestamp":9,"fields":{"account":7,"host":"other"}}
+{"source":"signins","kind":"failed","timestamp":10,"fields":{"account":null}}
+{"source":"signins","kind":"failed","timestamp":11,"fields":{"account":""}}
+{"source":"signins","kind":"failed","timestamp":12,"fields":{"account":[]}}
+{"source":"signins","kind":"failed","timestamp":13}
