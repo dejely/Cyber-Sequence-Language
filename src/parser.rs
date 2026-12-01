@@ -580,7 +580,12 @@ impl Parser {
     pub fn primary(&mut self) -> Result<Expr, String> {
         if self.match_token(&[TokenType::Identifier])
             || (self.in_ability
-                && self.match_token(&[TokenType::Inspect, TokenType::Isolate, TokenType::Execute]))
+                && self.match_token(&[
+                    TokenType::Alert,
+                    TokenType::Inspect,
+                    TokenType::Isolate,
+                    TokenType::Execute,
+                ]))
         {
             return Ok(Expr::Variable(self.previous().clone()));
         }

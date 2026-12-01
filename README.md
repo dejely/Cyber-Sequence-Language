@@ -422,14 +422,16 @@ Replay recorded events from standard input:
 ```
 
 Each nonblank input line is a JSON object with an event `kind`, an integer
-`timestamp` in seconds, and optional `fields` containing string values.
+`timestamp` in seconds, and an optional `fields` object containing JSON values.
 Timestamps must be nondecreasing within each source. You can omit `source` if
 all watches use the same source. Otherwise, every event must name a source
-declared by a watch. A missing or empty grouping field contributes no count.
+declared by a watch. Group keys are nonempty strings, numbers, or booleans,
+and keep their JSON type in output. A missing, null, empty-string, or
+non-scalar group key contributes no count.
 
 At time `t`, a watch counts matching events after `t - window` through `t`,
-separately for each group. Each crossing from below the threshold emits one
-JSON records from the sequence. A group can trigger again once enough earlier
+separately for each group. Each crossing from below the threshold runs the
+sequence, which can emit JSON Lines records. A group can trigger again once enough earlier
 events expire. Invalid input reports its line number on stderr and exits with
 status 70. Records already written remain available.
 
@@ -463,14 +465,46 @@ only write JSON records to stdout. All records follow the sequence's source orde
 Inside an ability sequence, use `var` to save results and call functions with
 ordinary CSL expression syntax. The host supplies `--rank` (default `9`) and
 the exact target/capability grant. Lower rank numbers unlock more functions.
-For example, Sequence 2 can use the Sequence 2, 3, and 6 sets listed below.
+For example, Sequence 2 unlocks every set listed below except Sequence 1.
 
 | Required rank | Functions |
 | --- | --- |
+| 9 | `eventKind()`, `eventSource()`, `eventTime()`, `eventField(name)`, `hasField(name)` |
+| 8 | `windowCount()`, `groupKey()`, `distinctCount(field)`, `eventRate()`, `thresholdCrossed()` |
+| 7 | `alert(message)`, `setSeverity(level)`, `addAlertTag(tag)`, `deduplicateAlert(key)`, `setCooldown(seconds)` |
 | 6 | `inspect()`, `triggerSummary()`, `matchedEvents()`, `eventTimeline()`, `exportReport()` |
+| 4 | `sameAccount(a, b)`, `sameHost(a, b)`, `occurredBefore(a, b)`, `timeBetween(a, b)`, `correlateBy(field)` |
 | 3 | `targetInfo()`, `isolate()`, `previewImpact()`, `recordContainmentReason(reason)`, `cancelContainmentIntent(id)` |
 | 2 | `listApprovedResponses()`, `previewResponse(name)`, `execute()`, `responseResult(id)`, `cancelResponseIntent(id)` |
 | 1 | `openIncident()`, `attachEvidence(id, evidence)`, `requestReview(id)`, `escalateIncident(id)`, `closeIncident(id)` |
+
+The event accessors read the event that triggered the sequence. `eventField(name)`
+returns `nil` for a missing or null field. `hasField(name)` returns true for
+a present field, including one with a null value. Window measurements use the
+current group's matches. `distinctCount(field)` counts distinct non-null JSON
+values, and `eventRate()` divides the match count by the declared window length
+in seconds. `thresholdCrossed()` is true in the ability because the replay only
+starts a sequence on a crossing.
+
+Set severity, tags, and suppression options before calling `alert(message)`.
+They apply to subsequent alerts in that ability invocation, including
+`alert "message";` steps. `alert(message)` returns the emitted record, or `nil`
+if suppressed. Tags appear once each, in the order they were added. By
+default each alert emits a record. An explicit deduplication key applies
+per watch for the replay session. With a cooldown, the key can emit again once
+that many event-time seconds have elapsed since its last emitted alert.
+A cooldown without a key applies per watch, typed group, and message.
+`setCooldown(seconds)` accepts whole seconds from 0 to 4,294,967,295.
+
+`correlateBy(field)` matches the triggering event's field value against the
+latest threshold crossing per watch for that exact value, including inline
+watches and the current watch. It returns event objects with a `rule` field,
+ordered by replay input line and then by watch name for ties. Crossings on the
+current input line are available together. A missing or null field returns an
+empty list. The pair functions also accept events from `matchedEvents()`.
+`sameAccount` and `sameHost` require matching non-null fields,
+`occurredBefore` compares timestamps strictly, and `timeBetween` returns
+the absolute difference in seconds.
 
 The summary identifies the rule, source, group, trigger time, count, and
 authorized target. Both event functions return the current group's matches in
