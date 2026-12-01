@@ -8,7 +8,7 @@
     "vscode": "^1.75.0"
   },
   "categories": ["Programming Languages"],
-  "files": ["syntaxes/csl.tmLanguage.json"],
+  "files": ["syntaxes/csl.tmLanguage.json", "icons/csl.png"],
   "repository": {
     "type": "git",
     "url": "https://github.com/dejely/Cyber-Sequence-Language.git",
@@ -19,7 +19,11 @@
       {
         "id": "csl",
         "aliases": ["Cyber Sequence Language", "CSL"],
-        "extensions": [".csl"]
+        "extensions": [".csl"],
+        "icon": {
+          "light": "./icons/csl.png",
+          "dark": "./icons/csl.png"
+        }
       }
     ],
     "grammars": [
