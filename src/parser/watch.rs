@@ -108,7 +108,13 @@ impl Parser {
         self.consume(&TokenType::LeftBrace, "Expect '{' after 'sequence'.")?;
         let mut steps = Vec::new();
         while !self.check(&TokenType::RightBrace) && !self.is_at_end() {
-            let step = if self.match_token(&[TokenType::Alert]) {
+            let step = if self.check(&TokenType::Alert)
+                && self
+                    .tokens
+                    .get(self.current + 1)
+                    .is_some_and(|token| token.token_type() == &TokenType::String)
+            {
+                self.advance();
                 AbilityStep::Alert(self.alert_message()?)
             } else if let Some(step) = self.bare_ability_step() {
                 self.advance(); // keyword

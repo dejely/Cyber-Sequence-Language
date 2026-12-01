@@ -770,8 +770,8 @@ fn watch_replay_rejects_invalid_events_with_their_input_line() {
             "expected i64",
         ),
         (
-            r#"{"source":"signins","kind":"failed_signin","timestamp":2,"fields":{"account":8}}"#,
-            "expected a string",
+            r#"{"source":"signins","kind":"failed_signin","timestamp":2,"fields":[8]}"#,
+            "expected a map",
         ),
         (
             r#"["signins","failed_signin",2,{"account":"ana"}]"#,
@@ -1361,4 +1361,126 @@ fn replay_checks_current_grants_when_a_preflighted_watch_triggers() {
     assert_eq!(decision["operation"], "watch");
     assert_eq!(decision["allowed"], false);
     assert!(records.iter().all(|record| record["step"] != "inspect"));
+}
+
+#[test]
+fn replay_functions_correlate_typed_groups_and_apply_alert_cooldown() {
+    use serde_json::{Value, json};
+
+    let output = run(
+        &[
+            "tests/watch/replay_functions.csl",
+            "--rank",
+            "1",
+            "--grant",
+            "local",
+            "review",
+        ],
+        include_str!("watch/replay_functions.jsonl"),
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let records: Vec<Value> = std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let alerts: Vec<_> = records
+        .iter()
+        .filter(|record| record["step"] == "alert")
+        .collect();
+    assert_eq!(alerts.len(), 4);
+    assert_eq!(alerts[0]["group_key"], 7);
+    assert_eq!(alerts[0]["timestamp"], 2);
+    assert_eq!(alerts[0]["severity"], "high");
+    assert_eq!(alerts[0]["tags"], json!(["replay"]));
+    assert_eq!(alerts[0]["deduplication_key"], "repeat");
+    assert_eq!(alerts[1]["message"], "Recorded note");
+    assert_eq!(alerts[2]["message"], "signIn:note:device");
+    assert_eq!(alerts[3]["timestamp"], 6);
+    let evidence = |rule, time| {
+        &records
+            .iter()
+            .rev()
+            .find(|record| {
+                record["rule"] == rule
+                    && record["timestamp"] == time
+                    && record["step"] == "incident_updated"
+            })
+            .unwrap()["evidence"]
+    };
+    assert_eq!(
+        evidence("signIn", 2),
+        &json!([
+            2.0, "same", false, null, true, null, 2.0, 7.0, 1.0, 0.0, 2.0, 0.5, true
+        ])
+    );
+    assert_eq!(
+        evidence("signIn", 4),
+        &json!([
+            4.0, "other", false, null, false, null, 2.0, 7.0, 2.0, 0.0, 1.0, 0.5, true
+        ])
+    );
+    assert_eq!(
+        evidence("device", 3),
+        &json!([true, true, false, true, false, 1.0, [], 0.0, false])
+    );
+}
+
+#[test]
+fn replay_function_rank_requirements_are_cumulative() {
+    let file = std::env::temp_dir().join(format!("csl-replay-ranks-{}.csl", std::process::id()));
+    let program = r#"
+        watch sample {
+            source "sample";
+            count "sample" by "group" within 1 >= 1;
+            sequence check;
+        }
+        ability check {
+            target "local";
+            require capability "review";
+            sequence {
+                eventKind();
+                windowCount();
+                alert("Sequence 7");
+                correlateBy("group");
+            }
+        }
+    "#;
+    std::fs::write(&file, program).unwrap();
+    let event = r#"{"kind":"sample","timestamp":0,"fields":{"group":false}}"#;
+    let invoke = |rank| {
+        run(
+            &[
+                file.to_str().unwrap(),
+                "--rank",
+                rank,
+                "--grant",
+                "local",
+                "review",
+            ],
+            event,
+        )
+    };
+    let results = [invoke("9"), invoke("8"), invoke("5"), invoke("4")];
+    std::fs::remove_file(file).unwrap();
+
+    for (output, function, rank) in [
+        (&results[0], "windowCount", 8),
+        (&results[1], "alert", 7),
+        (&results[2], "correlateBy", 4),
+    ] {
+        assert_eq!(output.status.code(), Some(70));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains(&format!("{function} requires Sequence {rank}"))
+        );
+    }
+    assert!(results[3].status.success());
+    let alert: serde_json::Value = serde_json::from_slice(&results[3].stdout).unwrap();
+    assert_eq!(alert["group_key"], false);
+    assert_eq!(alert["source"], "sample");
 }

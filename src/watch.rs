@@ -9,7 +9,7 @@ use std::io::{self, BufRead, Write};
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value as Json, json};
 
 use crate::stmt::{AbilityDecl, WatchDecl, WatchSequence};
 
@@ -75,7 +75,16 @@ struct InputEvent {
     kind: String,
     timestamp: i64,
     #[serde(default)]
-    fields: HashMap<String, String>,
+    fields: HashMap<String, Json>,
+}
+
+impl InputEvent {
+    fn record(&self, source: &str) -> Json {
+        json!({
+            "source": source, "kind": self.kind,
+            "timestamp": self.timestamp, "fields": self.fields
+        })
+    }
 }
 
 #[derive(Serialize)]
@@ -83,7 +92,7 @@ struct AlertRecord<'a> {
     rule: &'a str,
     source: &'a str,
     kind: &'a str,
-    group_key: &'a str,
+    group_key: &'a Json,
     timestamp: i64,
     count: usize,
     step: &'static str,
@@ -105,17 +114,17 @@ struct RuleState<'a> {
     rule: &'a WatchDecl,
     sequence: ResolvedSequence<'a>,
     events: VecDeque<WindowEntry>,
-    counts: HashMap<String, usize>,
+    counts: HashMap<Json, usize>,
 }
 
 struct WindowEntry {
     timestamp: i64,
-    group: String,
+    group: Json,
     event: Option<Rc<InputEvent>>,
 }
 
 impl RuleState<'_> {
-    fn apply<'event>(&mut self, event: &'event Rc<InputEvent>) -> Option<(&'event str, usize)> {
+    fn apply<'event>(&mut self, event: &'event Rc<InputEvent>) -> Option<(&'event Json, usize)> {
         // The trailing window is (timestamp - window, timestamp].
         if let Some(cutoff) = event.timestamp.checked_sub(i64::from(self.rule.window)) {
             while self
@@ -142,7 +151,11 @@ impl RuleState<'_> {
         let group = event
             .fields
             .get(&self.rule.group_field)
-            .filter(|key| !key.is_empty())?;
+            .filter(|key| match key {
+                Json::String(text) => !text.is_empty(),
+                Json::Bool(_) | Json::Number(_) => true,
+                _ => false,
+            })?;
         self.events.push_back(WindowEntry {
             timestamp: event.timestamp,
             group: group.clone(),
@@ -177,10 +190,23 @@ impl SourceState<'_> {
         }
         self.last_timestamp = Some(event.timestamp);
 
-        for state in &mut self.rules {
-            let Some((group_key, count)) = state.apply(event) else {
-                continue;
-            };
+        let triggers = self
+            .rules
+            .iter_mut()
+            .filter_map(|state| {
+                let (group_key, count) = state.apply(event)?;
+                Some((&*state, group_key, count))
+            })
+            .collect::<Vec<_>>();
+        session.borrow_mut().record_signals(
+            source,
+            event,
+            line,
+            triggers
+                .iter()
+                .map(|(state, _, _)| state.rule.name.lexeme()),
+        );
+        for (state, group_key, count) in triggers {
             match &state.sequence {
                 ResolvedSequence::Inline(alerts) => {
                     for message in *alerts {
@@ -209,16 +235,18 @@ impl SourceState<'_> {
                     let matches = state
                         .events
                         .iter()
-                        .filter(|entry| entry.group == group_key)
+                        .filter(|entry| &entry.group == group_key)
                         .filter_map(|entry| entry.event.as_deref())
-                        .map(|event| {
-                            json!({
-                                "source": source, "kind": event.kind,
-                                "timestamp": event.timestamp, "fields": event.fields
-                            })
-                        })
+                        .map(|event| event.record(source))
                         .collect::<Vec<_>>();
-                    ranked::run(Rc::clone(ability), summary, json!(matches), session, output)?;
+                    ranked::run(
+                        Rc::clone(ability),
+                        summary,
+                        matches,
+                        state.rule.window,
+                        session,
+                        output,
+                    )?;
                 }
             }
         }

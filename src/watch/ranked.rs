@@ -1,5 +1,7 @@
 //! Trigger-local native functions and replay-session simulation records.
 
+mod replay;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
@@ -26,6 +28,7 @@ pub(super) struct Session {
     decisions: Vec<Json>,
     records: HashMap<String, Json>,
     next_id: u64,
+    replay: replay::ReplayState,
 }
 
 impl Session {
@@ -43,6 +46,7 @@ impl Session {
             decisions: Vec::new(),
             records: HashMap::new(),
             next_id: 1,
+            replay: replay::ReplayState::default(),
         }
     }
 
@@ -74,12 +78,14 @@ impl Session {
 struct Activation {
     session: Rc<RefCell<Session>>,
     summary: Json,
-    matches: Json,
+    matches: Vec<Json>,
+    window: u32,
     ability: Rc<AbilityDecl>,
     chain: Vec<Rc<AbilityDecl>>,
     output: Vec<Json>,
     containment_reason: Option<String>,
     containment_id: Option<String>,
+    alert: replay::AlertSettings,
 }
 
 #[derive(Clone, Copy)]
@@ -90,6 +96,21 @@ struct Operation {
 }
 
 const FUNCTIONS: &[(&str, u8, usize)] = &[
+    ("eventKind", 9, 0),
+    ("eventSource", 9, 0),
+    ("eventTime", 9, 0),
+    ("eventField", 9, 1),
+    ("hasField", 9, 1),
+    ("windowCount", 8, 0),
+    ("groupKey", 8, 0),
+    ("distinctCount", 8, 1),
+    ("eventRate", 8, 0),
+    ("thresholdCrossed", 8, 0),
+    ("alert", 7, 1),
+    ("setSeverity", 7, 1),
+    ("addAlertTag", 7, 1),
+    ("deduplicateAlert", 7, 1),
+    ("setCooldown", 7, 1),
     ("inspect", 6, 0),
     ("triggerSummary", 6, 0),
     ("matchedEvents", 6, 0),
@@ -100,6 +121,11 @@ const FUNCTIONS: &[(&str, u8, usize)] = &[
     ("abilityInputs", 5, 1),
     ("validateAbility", 5, 1),
     ("previewAbility", 5, 1),
+    ("sameAccount", 4, 2),
+    ("sameHost", 4, 2),
+    ("occurredBefore", 4, 2),
+    ("timeBetween", 4, 2),
+    ("correlateBy", 4, 1),
     ("targetInfo", 3, 0),
     ("isolate", 3, 0),
     ("previewImpact", 3, 0),
@@ -154,7 +180,8 @@ impl fmt::Display for RankedFunction {
 pub(super) fn run(
     ability: Rc<AbilityDecl>,
     summary: Json,
-    matches: Json,
+    matches: Vec<Json>,
+    window: u32,
     session: &Rc<RefCell<Session>>,
     output: &mut impl Write,
 ) -> io::Result<()> {
@@ -175,6 +202,7 @@ pub(super) fn run(
         Rc::clone(&ability),
         summary,
         matches,
+        window,
         Rc::clone(session),
         Vec::new(),
     );
@@ -198,7 +226,8 @@ impl AbilityExecution {
     fn new(
         ability: Rc<AbilityDecl>,
         mut summary: Json,
-        matches: Json,
+        matches: Vec<Json>,
+        window: u32,
         session: Rc<RefCell<Session>>,
         mut chain: Vec<Rc<AbilityDecl>>,
     ) -> Self {
@@ -208,11 +237,13 @@ impl AbilityExecution {
             session,
             summary,
             matches,
+            window,
             ability,
             chain,
             output: Vec::new(),
             containment_reason: None,
             containment_id: None,
+            alert: replay::AlertSettings::default(),
         }));
         let interpreter = Interpreter::default();
         let scope = interpreter.child_scope();
@@ -242,13 +273,8 @@ impl AbilityExecution {
         activation.check_active_grant("ability step", None)?;
         match step {
             AbilityStep::Alert(message) => {
-                let mut record = activation.summary.clone();
-                record
-                    .as_object_mut()
-                    .expect("trigger summary object")
-                    .remove("target");
-                record["message"] = json!(message);
-                activation.emit("alert", record);
+                let session = Rc::clone(&activation.session);
+                activation.emit_alert(message, &mut session.borrow_mut().replay);
             }
             AbilityStep::Inspect | AbilityStep::Isolate | AbilityStep::Execute => {
                 let mut record = activation.summary.clone();
@@ -363,7 +389,7 @@ impl Activation {
             "inspect" => self.emit("inspection", self.summary.clone()),
             "triggerSummary" => self.summary.clone(),
             // Replay already processes each source in timestamp order, including ties.
-            "matchedEvents" | "eventTimeline" => self.matches.clone(),
+            "matchedEvents" | "eventTimeline" => json!(self.matches),
             "exportReport" => self.emit(
                 "report",
                 json!({
@@ -532,7 +558,7 @@ impl Activation {
                     ));
                 }
             },
-            _ => unreachable!("registered ranked operation"),
+            _ => return self.invoke_replay(operation.name, args, site, &mut state.replay),
         })
     }
 
@@ -596,6 +622,7 @@ impl Activation {
             Rc::clone(&ability),
             self.summary.clone(),
             self.matches.clone(),
+            self.window,
             session,
             self.chain.clone(),
         );
