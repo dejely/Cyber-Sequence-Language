@@ -1108,6 +1108,261 @@ fn response_calls_require_a_configured_default() {
     assert!(String::from_utf8_lossy(&no_policy.stderr).contains("no approved default response"));
 }
 
+fn run_ability_policy(rank: &str, options: &[&str], kinds: &[&str]) -> Output {
+    let mut args = vec![
+        "tests/watch/ability_policy.csl",
+        "--rank",
+        rank,
+        "--policy",
+        "tests/watch/ability_policy.json",
+        "--grant",
+        "controller",
+        "report:review",
+    ];
+    args.extend(options);
+    let events = kinds
+        .iter()
+        .enumerate()
+        .map(|(timestamp, kind)| {
+            serde_json::json!({
+                "kind": kind,
+                "timestamp": timestamp,
+                "fields": {
+                    "account": "ana",
+                    "proposal": r#"{"action":"grant","target":"worker","capability":"report:review"}"#
+                }
+            })
+            .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    run(&args, &events)
+}
+
+fn replay_records(output: &Output) -> Vec<serde_json::Value> {
+    std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn reuse_abilities_enforces_cumulative_rank_and_exact_grants() {
+    use serde_json::json;
+
+    let worker_grant = ["--grant", "worker", "report:review"];
+    let denied_by_rank = run_ability_policy("6", &worker_grant, &["reuse"]);
+    assert_eq!(denied_by_rank.status.code(), Some(70));
+    assert!(
+        String::from_utf8_lossy(&denied_by_rank.stderr)
+            .contains("abilityExists requires Sequence 5")
+    );
+
+    for rank in ["5", "0"] {
+        let output = run_ability_policy(rank, &worker_grant, &["reuse"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let records = replay_records(&output);
+        let targets: Vec<_> = records
+            .iter()
+            .filter(|record| record["step"] == "inspect")
+            .map(|record| &record["target"])
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                &json!("controller"),
+                &json!("worker"),
+                &json!("worker"),
+                &json!("controller")
+            ]
+        );
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record["step"] == "alert")
+                .count(),
+            2,
+        );
+        assert_eq!(records[0]["operation"], "validateAbility");
+        assert_eq!(records[0]["allowed"], true);
+    }
+
+    let denied = run_ability_policy("5", &["--grant", "worker", "other:review"], &["denied"]);
+    assert_eq!(denied.status.code(), Some(70));
+    assert!(
+        String::from_utf8_lossy(&denied.stderr)
+            .contains("requires grant \"report:review\" for target \"worker\"")
+    );
+    let records = replay_records(&denied);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["operation"], "runAbility");
+    assert_eq!(records[0]["allowed"], false);
+}
+
+#[test]
+fn policy_previews_are_read_only_and_approved_changes_are_run_local() {
+    use serde_json::json;
+
+    let policy_grant = ["--grant", "controller", "policy:apply"];
+    for _ in 0..2 {
+        let output = run_ability_policy("0", &policy_grant, &["policy"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let records = replay_records(&output);
+        let evidence = &records
+            .iter()
+            .rev()
+            .find(|record| record["step"] == "incident_updated")
+            .unwrap()["evidence"];
+        assert_eq!(evidence[0], json!([]));
+        assert_eq!(evidence[1]["rank"], 0);
+        assert_eq!(
+            evidence[1]["grants"]["controller"],
+            json!(["policy:apply", "report:review"])
+        );
+        assert_eq!(evidence[2], false);
+        assert_eq!(
+            evidence[3],
+            json!({"name":"child","target":"worker","capability":"report:review"})
+        );
+        assert_eq!(evidence[4]["authorized"], false);
+        assert_eq!(
+            evidence[4]["steps"],
+            json!([{"step":"inspect"},{"step":"alert","message":"Child ran"}])
+        );
+        assert_eq!(evidence[5], false);
+        assert_eq!(evidence[6]["operation"], "validateAbility");
+        assert_eq!(evidence[6]["allowed"], false);
+        assert!(
+            evidence[6]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("requires grant")
+        );
+        assert_eq!(evidence[7]["before"], false);
+        assert_eq!(evidence[7]["after"], true);
+        assert_eq!(evidence[7]["affectedAbilities"], json!(["child", "second"]));
+        assert_eq!(evidence[8], json!([]));
+        assert!(evidence[9].is_null());
+        assert_eq!(evidence[10], json!(["report:review"]));
+        assert_eq!(evidence[11], true);
+        assert_eq!(evidence[12], json!([]));
+        assert_eq!(evidence[13], false);
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record["step"] == "inspect")
+                .count(),
+            1
+        );
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record["step"] == "policy_change")
+                .count(),
+            2
+        );
+    }
+}
+
+#[test]
+fn replay_requires_policy_rank_exact_apply_grant_and_unused_host_approval() {
+    let policy_grant = ["--grant", "controller", "policy:apply"];
+    for (rank, grants, kind, error, changes) in [
+        (
+            "1",
+            policy_grant.as_slice(),
+            "unknown",
+            "requires Sequence 0",
+            0,
+        ),
+        (
+            "0",
+            &["--grant", "worker", "policy:apply"],
+            "unknown",
+            "requires a policy:apply grant",
+            0,
+        ),
+        (
+            "0",
+            policy_grant.as_slice(),
+            "unknown",
+            "No pending approved policy change",
+            0,
+        ),
+        (
+            "0",
+            policy_grant.as_slice(),
+            "repeat",
+            "No pending approved policy change",
+            1,
+        ),
+        (
+            "0",
+            policy_grant.as_slice(),
+            "self-revoke",
+            "requires grant \"report:review\"",
+            1,
+        ),
+    ] {
+        let output = run_ability_policy(rank, grants, &[kind]);
+        assert_eq!(output.status.code(), Some(70));
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(diagnostic.contains(error), "{diagnostic}");
+        let records = replay_records(&output);
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record["step"] == "policy_change")
+                .count(),
+            changes
+        );
+        assert_eq!(records.last().unwrap()["allowed"], false);
+        assert!(records.iter().all(|record| record["step"] != "alert"));
+    }
+}
+
+#[test]
+fn replay_rejects_direct_and_indirect_recursive_ability_calls() {
+    for (kind, name) in [("direct", "direct"), ("indirect", "first")] {
+        let output = run_ability_policy("5", &["--grant", "worker", "report:review"], &[kind]);
+        assert_eq!(output.status.code(), Some(70));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains(&format!("Recursive ability call to '{name}'"))
+        );
+        let records = replay_records(&output);
+        let decision = records.last().unwrap();
+        assert_eq!(decision["operation"], "runAbility");
+        assert_eq!(decision["allowed"], false);
+        assert_eq!(decision["context"]["name"], name);
+    }
+}
+
+#[test]
+fn replay_checks_current_grants_when_a_preflighted_watch_triggers() {
+    let output = run_ability_policy(
+        "0",
+        &["--grant", "controller", "policy:apply"],
+        &["revoke", "reuse"],
+    );
+    assert_eq!(output.status.code(), Some(70));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Ability 'reuse' requires grant"));
+    let records = replay_records(&output);
+    let decision = records.last().unwrap();
+    assert_eq!(decision["operation"], "watch");
+    assert_eq!(decision["allowed"], false);
+    assert!(records.iter().all(|record| record["step"] != "inspect"));
+}
+
 #[test]
 fn replay_functions_correlate_typed_groups_and_apply_alert_cooldown() {
     use serde_json::{Value, json};

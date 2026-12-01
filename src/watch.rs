@@ -1,9 +1,10 @@
 //! Replay normalized events through CSL watches and write alert records.
 
+mod policy;
 mod ranked;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufRead, Write};
 use std::rc::Rc;
 
@@ -12,24 +13,24 @@ use serde_json::{Value as Json, json};
 
 use crate::stmt::{AbilityDecl, WatchDecl, WatchSequence};
 
-pub struct Options<'a> {
-    grants: HashSet<(&'a str, &'a str)>,
+pub struct Options {
+    grants: policy::Grants,
     rank: u8,
-    policy: ranked::Policy,
+    policy: policy::Policy,
 }
 
-impl Default for Options<'_> {
+impl Default for Options {
     fn default() -> Self {
         Self {
-            grants: HashSet::new(),
+            grants: policy::Grants::new(),
             rank: 9,
-            policy: ranked::Policy::default(),
+            policy: policy::Policy::default(),
         }
     }
 }
 
-impl<'a> Options<'a> {
-    pub fn parse(mut args: &'a [String]) -> Result<Self, String> {
+impl Options {
+    pub fn parse(mut args: &[String]) -> Result<Self, String> {
         let mut options = Self::default();
         while let Some((flag, rest)) = args.split_first() {
             args = match (flag.as_str(), rest) {
@@ -39,7 +40,9 @@ impl<'a> Options<'a> {
                 {
                     options
                         .grants
-                        .insert((target.as_str(), capability.as_str()));
+                        .entry(target.clone())
+                        .or_default()
+                        .insert(capability.clone());
                     tail
                 }
                 ("--rank", [rank, tail @ ..]) => {
@@ -51,7 +54,7 @@ impl<'a> Options<'a> {
                     tail
                 }
                 ("--policy", [path, tail @ ..]) => {
-                    options.policy = ranked::Policy::load(path)?;
+                    options.policy = policy::Policy::load(path)?;
                     tail
                 }
                 ("--rank", _) => return Err("Expected --rank <0..9>.".into()),
@@ -104,7 +107,7 @@ struct SourceState<'a> {
 
 enum ResolvedSequence<'a> {
     Inline(&'a [String]),
-    Named(&'a AbilityDecl),
+    Named(Rc<AbilityDecl>),
 }
 
 struct RuleState<'a> {
@@ -204,9 +207,9 @@ impl SourceState<'_> {
                 .map(|(state, _, _)| state.rule.name.lexeme()),
         );
         for (state, group_key, count) in triggers {
-            match state.sequence {
+            match &state.sequence {
                 ResolvedSequence::Inline(alerts) => {
-                    for message in alerts {
+                    for message in *alerts {
                         let record = AlertRecord {
                             rule: state.rule.name.lexeme(),
                             source,
@@ -227,8 +230,7 @@ impl SourceState<'_> {
                         "kind": event.kind,
                         "group_key": group_key,
                         "timestamp": event.timestamp,
-                        "count": count,
-                        "target": ability.target
+                        "count": count
                     });
                     let matches = state
                         .events
@@ -238,7 +240,7 @@ impl SourceState<'_> {
                         .map(|event| event.record(source))
                         .collect::<Vec<_>>();
                     ranked::run(
-                        ability,
+                        Rc::clone(ability),
                         summary,
                         matches,
                         state.rule.window,
@@ -255,13 +257,13 @@ impl SourceState<'_> {
 pub fn replay(
     watches: &[WatchDecl],
     abilities: &[AbilityDecl],
-    options: Options<'_>,
+    options: Options,
     input: impl BufRead,
     mut output: impl Write,
 ) -> io::Result<()> {
     let abilities: HashMap<_, _> = abilities
         .iter()
-        .map(|ability| (ability.name.lexeme(), ability))
+        .map(|ability| (ability.name.lexeme().to_owned(), Rc::new(ability.clone())))
         .collect();
     let mut sources: HashMap<&str, SourceState<'_>> = HashMap::new();
     for rule in watches {
@@ -277,19 +279,13 @@ pub fn replay(
                         format!("[line {line}] Unknown ability '{name}'."),
                     )
                 })?;
-                if !options
-                    .grants
-                    .contains(&(ability.target.as_str(), ability.capability.as_str()))
-                {
+                if let Some(reason) = policy::ability_denial(&options.grants, ability) {
                     return Err(io::Error::new(
                         io::ErrorKind::PermissionDenied,
-                        format!(
-                            "[line {line}] Ability '{name}' requires grant {:?} for target {:?}.",
-                            ability.capability, ability.target
-                        ),
+                        format!("[line {line}] {reason}"),
                     ));
                 }
-                ResolvedSequence::Named(ability)
+                ResolvedSequence::Named(Rc::clone(ability))
             }
         };
         sources
@@ -315,6 +311,8 @@ pub fn replay(
     let session = Rc::new(RefCell::new(ranked::Session::new(
         options.rank,
         options.policy,
+        options.grants,
+        abilities,
     )));
     for (index, line) in input.lines().enumerate() {
         let number = index + 1;
