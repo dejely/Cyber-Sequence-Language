@@ -1,15 +1,86 @@
-# Cyber Sequence Language (CSL)
+<div align="center">
+  <h1>Cyber Sequence Language</h1>
+  <img src="docs/assets/csl-logo.gif" alt="Cyber Sequence Language pixel logo" width="480">
+  <p>A scripting language for watching event streams and defining what happens when a rule fires.</p>
+  <p>
+    <a href="https://cybersequence.vercel.app/">Website</a> ·
+    <a href="https://cybersequence.vercel.app/#quickstart">Docs</a> ·
+    <a href="https://github.com/dejely/Cyber-Sequence-Language/issues/77">Playground (planned)</a> ·
+    <a href="https://github.com/dejely/Cyber-Sequence-Language/issues/78">VS Code extension (planned)</a>
+  </p>
+</div>
 
-This repository implements a scanner, a recursive descent parser, and a
-tree-walking evaluator. Lab 4 Weeks 1–3 add print and expression statements,
-variable declarations, lookup, assignment, and nested lexical blocks. Lab 5
-Week 1 adds `if`/`else`, `while`, and `for` control flow. Week 2 adds
-short-circuiting `and`/`or`, function declarations, calls, and closures.
-Week 3 adds early returns, returned closures, native functions, and a call-depth limit.
-Declaration annotations add validated metadata to `var` declarations.
-CSL monitoring operations remain deferred.
+## Creators
 
-## Running the interpreter
+- Jemarco Briz ([Jmbriz123](https://github.com/Jmbriz123))
+- Dejel Cyrus De Asis ([dejely](https://github.com/dejely))
+
+## Overview
+
+Cyber Sequence Language (CSL) is a CMSC 124 language project for writing scripts
+and replaying recorded events. A watch selects an event source, counts matching
+events within a rolling time window, and runs a sequence when the count reaches
+a threshold. This example emits an alert when an account reaches three failed
+sign-ins within 60 seconds.
+
+```csl
+watch failedSignIns {
+    source "signins";
+    count "failed_signin" by "account" within 60 >= 3;
+    sequence {
+        alert "Review repeated sign-in failures";
+    }
+}
+```
+
+After building the interpreter, replay the bundled sample events.
+
+```sh
+./run examples/failed-signins.csl < examples/signins.jsonl
+```
+
+## Paradigm
+
+CSL is an imperative, dynamically typed language. Scripts execute statements in
+order and support mutable variables, lexical scope, and first-class functions
+with closures. Watch declarations describe which recorded events to count and
+what threshold triggers a sequence. The steps of that sequence run in the order
+they are written.
+
+## Host language and build
+
+The interpreter uses Rust edition 2024 and Serde for JSON Lines event replay.
+[rust-toolchain.toml](rust-toolchain.toml) selects the stable Rust toolchain.
+Building requires Rust, Cargo, and Bash. Running the shared test harness
+also requires Python 3 and curl.
+
+Build the release executable from the repository root.
+
+```bash
+./build.sh
+```
+
+The executable is `target/release/cmsc124-interpreter`, invoked by `./run`.
+Rebuild after source changes; `./run` does not build automatically. On Windows,
+use Git Bash. Node/Prettier configuration is development tooling, not required
+to build or run the interpreter.
+
+## Running it
+
+| Command | Current behavior |
+| --- | --- |
+| `./run` | Starts the program REPL |
+| `./run --repl` | Explicit alias for the program REPL |
+| `./run --tokenize <file>` | Scans a UTF-8 source file and prints tokens |
+| `./run tests/lab0/hello.src` | Executes the CSL program that prints the Lab 0 greeting |
+| `./run <file>` | Executes statements; only explicit print statements produce output |
+| `./run --parse <file>` | Scans the file, parses expressions, and prints ASTs |
+| `./run --eval <file>` | Evaluates expressions and prints one value per line |
+| `./run --parse` | Starts a REPL that prints expression ASTs |
+| `./run --eval` | Starts a REPL that evaluates expressions |
+| `./run <watch-file> < events.jsonl` | Replays recorded events and emits JSON Lines records |
+
+### Running the interpreter
 
 Build with `./build.sh`, then use `./run` or `./run --repl` to start the
 program REPL. Enter one expression, `print expression;`, `var name = value;`,
@@ -38,7 +109,7 @@ For example, `./run --parse tests/lab2/precedence.csl` prints:
 Successful files exit 0. Scanning or parsing errors go to stderr and exit 65,
 with no program output, ASTs, or tokens printed to stdout. Runtime errors exit 70;
 output from earlier statements remains visible. Argument and file-access errors exit 1.
-The REPL reports errors on stderr and stays open; reaching EOF exits 0 even if
+The REPL reports errors on stderr and stays open. Reaching EOF exits 0 even if
 an earlier entry failed.
 
 For the Week 1 statement example, run `./run examples/lab4/week1.csl`:
@@ -73,297 +144,12 @@ The [Lab 4 brief](docs/labs/lab4.md) links the course requirements and records
 which weekly features are implemented. The [Lab 5 brief](docs/labs/lab5.md)
 does the same for control flow and functions.
 
-### Lab 5 Week 3 showcase
+#### Lab 5 Week 3 showcase
 
 Run `./run examples/lab5/sign_in_summary.csl`. The program uses two returned
 counters to summarize a fixed sample of sign-in batches. It reports six
 attempts, three failures, and a review message when the failure count meets
 the threshold.
-
-## Grammar
-
-The implemented expression grammar follows the
-[Lab 2 brief](docs/labs/lab2.md). Precedence increases from equality through
-primary expressions; assignment has the lowest precedence:
-
-```text
-expression → assignment
-assignment → IDENTIFIER "=" assignment | logicOr
-logicOr    → logicAnd ( "or" logicAnd )*
-logicAnd   → equality ( "and" equality )*
-equality   → comparison ( ( "!=" | "==" ) comparison )*
-comparison → term ( ( ">" | ">=" | "<" | "<=" ) term )*
-term       → factor ( ( "-" | "+" ) factor )*
-factor     → unary ( ( "/" | "*" ) unary )*
-unary      → ( "!" | "-" ) unary | call
-call       → primary ( "(" arguments? ")" )*
-arguments  → expression ( "," expression )*
-primary    → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER | "(" expression ")"
-
-expressionFile → expression ( ";" expression )* ";"? EOF
-expressionRepl → expression ";"? EOF
-
-program     → declaration* EOF
-declaration → annotation* varDecl | funDecl | statement
-annotation  → "@" IDENTIFIER ( "(" STRING? ")" )?
-funDecl     → "fun" IDENTIFIER "(" parameters? ")" block
-parameters  → IDENTIFIER ( "," IDENTIFIER )*
-varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
-statement   → printStmt | returnStmt | exprStmt | block | ifStmt | whileStmt | forStmt
-block       → "{" declaration* "}"
-printStmt   → "print" expression ";"
-returnStmt  → "return" expression? ";"
-exprStmt    → expression ";"
-ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
-whileStmt   → "while" "(" expression ")" statement
-forStmt     → "for" "(" ( annotation* varDecl | exprStmt | ";" )
-                  expression? ";"
-                  expression? ")" statement
-programRepl → ( annotation* varDecl | funDecl | statement | expression ";"? ) EOF
-```
-
-Branches and loop bodies are `statement`, not `declaration`, so
-`if (x) var y = 1;` is a static error; wrap a declaration in braces.
-Because a branch can itself be an `if`, `else if` needs no extra rule. A
-dangling `else` binds to the nearest unmatched `if`: the innermost
-`if_statement` call is the one still parsing when `else` arrives.
-`for` never reaches the evaluator. The parser desugars it into blocks and
-`while`, as described under [Control flow](#control-flow-and-functions).
-
-A call is a postfix operator applied to whatever expression precedes the `(`,
-not "a name followed by parentheses". So `f(1)(2)` calls the result of
-`f(1)`, and `(f)(1)` is the same call as `f(1)`. A function body is a block, so
-`fun f() print 1;` is a static error. Repeated parameter names, as in
-`fun f(a, a) {}`, are rejected statically. In postfix AST output a call prints
-its callee, its arguments, and then `call/N`, where N is the argument count:
-`f(1)(2, a or b)` prints `f 1.0 call/1 2.0 a b or call/2`. Logical operators
-print like binary ones: `a or b and c` prints `a b c and or`.
-
-Binary operators associate to the left: `10 - 3 - 2` prints
-`10.0 3.0 - 2.0 -`. Unary operators nest to the right: `--10` prints
-`10.0 - -`. Parentheses produce an explicit `group` node in the AST, but the printer omits
-the group marker because postfix order already preserves grouping. Thus
-`(1 + 2) * 3` prints `1.0 2.0 + 3.0 *`. Ordinary integral numbers
-print with `.0`, strings print their contents without quotes, booleans print `true` or
-`false`, and `nil` prints `nil`. These are tree representations, not results:
-even `1 / 0` is a valid expression to parse.
-
-In `--parse` and `--eval` modes, files may contain several expressions separated
-by semicolons, with an optional
-final semicolon. Newlines remain whitespace, so a file expression may span
-lines. The REPL accepts one complete expression per entry, also with an optional
-final semicolon; it does not collect multiline expressions. Print statements and
-variable declarations require a semicolon even in the default REPL. A REPL block
-must fit on one input line; its internal statements still require semicolons.
-Neither interface
-silently accepts trailing tokens. Empty or comment-only input in expression modes is an error, as
-in the laboratory examples, and repeated semicolons create empty expressions
-that are also rejected.
-
-Programs may be empty or contain only comments; both execute without output.
-In script mode, expression-statement values are discarded but still evaluated,
-so `1 / 0;` reports a runtime error. Only `print` writes program output.
-All script statements are parsed before any execute; syntax errors prevent
-the entire program from running.
-
-In expression modes, after a file parsing error, the parser skips through the next semicolon and
-tries the following expression. It collects diagnostics in source order and
-rejects the whole file if any expression failed. Without a semicolon, recovery
-reaches EOF. For example, `1 + ;` on line 1 followed by `2 * ;` on line 2
-reports both errors:
-
-```text
-[line 1] Error at ';': Expect expression.
-[line 2] Error at ';': Expect expression.
-```
-
-Program recovery also stops before an `@`, `fun`, `var`, `print`, `return`, `{`, `if`,
-`while`, or `for` statement starter
-and preserves a closing `}` for the block that owns it. A stray `}` at top level
-is diagnosed and consumed. Errors inside nested blocks are collected in source
-order; EOF before a closing brace reports `Expect '}' after block.`. Syntax errors
-anywhere reject the entire program, including earlier valid statements.
-
-Assignment associates to the right: `a = b = 7` stores `7` in both existing
-bindings and evaluates to `7`. Its postfix AST is `a b 7.0 = =`. Only a bare
-identifier is an assignment target; `(a) = 7` and `1 = 7` are static errors.
-Declarations are accepted in programs and the default REPL; `--parse` and
-`--eval` retain their expression-only interfaces. Unary `+`, `break`, anonymous functions, arrays,
-and CSL rules remain outside the grammar. Chained comparisons are parsed left to right; the evaluator
-checks operand types at runtime. The scanner's existing numeric and raw-string
-rules still apply: exponent syntax is unsupported, oversized numbers are
-rejected, and large or small values may print in scientific notation. AST string
-output preserves embedded newlines and backslashes without display escaping;
-token output escapes control characters and backslashes. A lexical error rejects scanning before
-the parser runs.
-
-## Declaration annotations
-
-Annotations are actual `@` syntax attached to a declaration in the AST. They
-record documentation and deprecation metadata for readers and future tools.
-They differ from `//` comments, which the scanner discards.
-
-```csl
-@deprecated("Use freshFruit instead")
-@doc("Legacy fruit name")
-var oldFruit = "banana";
-@doc("Current fruit") var freshFruit = "mango";
-print oldFruit; // banana: no warning or automatic behavior
-```
-
-| Annotation | Accepted forms | Meaning |
-| --- | --- | --- |
-| `deprecated` | `@deprecated`, `@deprecated()`, `@deprecated("message")` | Marks a declaration as discouraged, optionally recording a replacement message. |
-| `doc` | `@doc("description")` | Records documentation for a declaration. |
-
-Annotations precede `var` declarations at the top level, inside blocks, and in
-`for` initializers. Multiple different annotations attach to the next declaration
-in source order. Spaces, newlines, and comments may separate them; no semicolon
-separates an annotation from its declaration. A name may appear only once on a
-declaration. Names are case-sensitive identifiers and remain ordinary identifiers
-elsewhere. Arguments are raw string literals using CSL's existing string rules;
-expressions, named arguments, multiple arguments, and trailing commas are rejected.
-Empty strings are allowed. In the line-based REPL, enter the annotations and their
-whole declaration on the same input line.
-
-Both annotations are **metadata-only**: the evaluator runs initializers normally,
-keeps ordinary scope and assignment rules, and emits no warnings. Metadata stays
-on the declaration AST; it is not stored on runtime values, inherited by later
-declarations, or available through reflection. No declaration executes before
-the entire file passes parsing.
-
-Unknown names (including `@entry` and `@GLOBAL`), duplicates, malformed arguments,
-and annotations before statements, expressions, or blocks are static errors with
-line-numbered diagnostics on stderr and file exit 65. For example:
-
-```csl
-@entry var main;                 // invalid: unknown annotation
-@doc() var fruit;                // invalid: description is required
-@deprecated print "old";        // invalid: target must be a var declaration
-@deprecated @deprecated var x;   // invalid: duplicate annotation
-```
-
-Run `./run examples/annotations.csl` for a working example (prints `banana`,
-`mango`, and `5`). Invalid examples are executable rejection fixtures in
-[`tests/annotations/`](tests/annotations/). See the
-[annotation design](docs/annotations.md) for grammar and extension boundaries.
-`--tokenize` exposes `AT` tokens; `--parse` and `--eval` retain their expression-only
-interfaces and reject declarations, including annotated ones.
-
-Functions exist since Lab 5 Week 2, but annotations stay `var`-only:
-`@deprecated fun f() {}` is rejected with `Annotations must precede a 'var'
-declaration.`, and `fn` is an ordinary identifier. Function annotations, `@entry`
-auto-invocation, custom annotations, runtime reflection, and warning emission are
-unsupported future work. GLOBAL/LOCAL explanatory comments about variable scope
-are separate from language annotations.
-
-## Tests
-
-Run the six laboratory suites and annotation suite after building:
-
-```sh
-./build.sh
-python3 run_tests.py tests/lab0
-python3 run_tests.py tests/lab1
-python3 run_tests.py tests/lab2
-python3 run_tests.py tests/lab3
-python3 run_tests.py tests/lab4
-python3 run_tests.py tests/lab5
-python3 run_tests.py tests/annotations
-cargo test
-```
-
-The course harness is downloaded by CI from
-[`cmsc-124-harness/v1.1`](https://github.com/WhiteLicorice/cmsc-124-harness/blob/v1.1/run_tests.py)
-and is ignored locally. Lab 0 and Lab 1 retain their sidecar expectations.
-Lab 2 uses inline `// expect:` and `// expect error:` annotations. Lab 3 adds
-`// expect runtime error:` checks for runtime failures. Rust tests also
-check exact diagnostics, suppression of partial output, CLI arguments, and
-REPL continuation. Lab 4 tests plain file execution, explicit output, discarded
-values, variables, assignment order, redeclarations, nested lookup, shadowing,
-outward assignment, scope exit, and static/runtime errors. The manifest discovers
-all `.csl` fixtures, with inline expectations and no execution flag. REPL
-integration tests check scope restoration after success and errors. Lab 5
-tests every `if` branch, truthy and falsey conditions, a missing `else`,
-`else if` chains, the dangling `else`, nested conditionals, `while` and `for`
-loops (including zero iterations, empty clauses, and loop-variable scope), and
-static and runtime errors. Untaken branches and skipped loop bodies contain
-`1 / 0`, so a test fails if they run. Week 2 adds `and`/`or` result values,
-precedence, and short-circuiting (a skipped operand divides by zero, assigns,
-or calls a printing function); calls with zero and several arguments, argument
-order, function values, local parameters, fresh per-call scope, the
-lexical-scope distinguishing test, recursion, mutual recursion, functions as
-arguments, and arity, non-callable, and malformed-declaration errors. Closure
-fixtures show escaping counters with independent state, captured parameters,
-shared scopes, a closure outliving its block, and loop capture. Week 3 tests
-early returns, returned counters, native results and errors, and recovery
-from a call-depth error. CI runs all six
-laboratory suites, the annotation suite, and `cargo test`.
-
-- Jemarco Briz ([Jmbriz123](https://github.com/Jmbriz123))
-- Dejel Cyrus De Asis ([dejely](https://github.com/dejely))
-
-## Overview
-
-CSL is a proposed dynamically typed language for people describing authorized
-monitoring and response sequences: watch an event source, group or count events
-within a time window, require a capability, then describe an alert or inspection.
-Its intended syntax combines explicit punctuation with domain words such as
-`watch`, `source`, and `sequence`. This CMSC 124 prototype currently implements
-lexical scanning, expression parsing, expression evaluation, and basic statements. Lab 1 covers the scanner, diagnostics,
-tests, and lexical specification; Lab 2 adds expression ASTs and printing;
-Lab 3 adds the tree-walking evaluator and runtime errors; Lab 4 Week 1 adds
-print and expression statements in programs; Week 2 adds global variables and
-assignment; Week 3 adds blocks and nested lexical lookup. Event
-adapters and optional RFID credential verification remain future extensions,
-not dependencies of the three-month language prototype.
-
-## Host language and build
-
-- Host: Rust, edition 2024, with no runtime crate dependencies.
-- Version metadata: [rust-toolchain.toml](rust-toolchain.toml) currently selects
-  the moving `stable` channel. Rust 1.98.0 was used for local verification;
-  an exact version pin is planned for Step 8 and is not implemented yet.
-- Prerequisites: Rust/Cargo and Bash; Python 3 and curl for the shared test harness.
-- From the repository root, build the release executable:
-
-```bash
-./build.sh
-```
-
-The executable is `target/release/cmsc124-interpreter`, invoked by `./run`.
-Rebuild after source changes; `./run` does not build automatically. On Windows,
-use Git Bash. Node/Prettier configuration is development tooling, not required
-to build or run the interpreter.
-
-## Running it
-
-| Command | Current behavior |
-| --- | --- |
-| `./run` | Starts the program REPL |
-| `./run --repl` | Explicit alias for the program REPL |
-| `./run --tokenize <file>` | Scans a UTF-8 source file and prints tokens |
-| `./run tests/lab0/hello.src` | Executes the CSL program that prints the Lab 0 greeting |
-| `./run <file>` | Executes statements; only explicit print statements produce output |
-| `./run --parse <file>` | Scans the file, parses expressions, and prints ASTs |
-| `./run --eval <file>` | Evaluates expressions and prints one value per line |
-
-Example file invocation:
-
-```bash
-./run --tokenize tests/lab1/coverage/categories.csl
-```
-
-The default REPL prints `> `, scans and parses one input line, and prints a value or diagnostics.
-Each line starts at source line 1 and accepts one expression, print statement,
-variable declaration, or complete block. The interpreter retains its environment for the session. A bad line such as `#` reports an error and returns to the
-prompt. End input with EOF (Ctrl-D on Unix-like terminals). Multiline strings
-must be scanned from files because the REPL does not accumulate input lines.
-
-Clean file scans or parses and normal REPL exit use code 0. Lexically or
-syntactically rejected files use 65, with diagnostics on stderr and no stdout.
-Missing/unreadable input files or invalid arguments use code 1 through Rust's error return.
-Evaluation file runtime errors use exit 70; the evaluation REPL continues after errors.
 
 ## File extension
 
@@ -375,7 +161,7 @@ fixture retains its `.src` filename, but contains ordinary CSL source.
 The packages in `editors/` associate `.csl` files with CSL. Run the setup
 commands from the repository root.
 
-For VS Code, preview the extension in an Extension Development Host:
+The [VS Code source](editors/vscode/) can be previewed in an Extension Development Host.
 
 ```sh
 code --extensionDevelopmentPath="$PWD/editors/vscode" examples/lab5/sign_in_summary.csl
@@ -395,6 +181,8 @@ For Neovim, link the package under the `site/pack/csl/start` subdirectory of
 mkdir -p ~/.local/share/nvim/site/pack/csl/start
 ln -s "$PWD/editors/nvim" ~/.local/share/nvim/site/pack/csl/start/csl
 ```
+
+## Event replay
 
 ### Watch declarations
 
@@ -675,134 +463,11 @@ by another slash beginning a comment.
 Punctuation and single-character vocabulary (meanings beyond tokenization are
 reserved for later stages):
 
-## Cyber Sequence Language (CSL)
-
-Cyber Sequence Language (CSL) is the proposed domain language for describing
-authorized monitoring and response sequences. A CSL rule can identify an event
-source, group or count matching events in a time window, state the capability
-it needs, and describe the sequence that should produce an alert or an
-inspection result. The interpreter currently tokenizes CSL source and parses
-the expression grammar above; CSL rule parsing, validation, and execution
-are still planned work.
-
-CSL also has an optional hardware-verification component. An RFID reader can
-act as a credential access device (CAD): before a protected rule or response is
-accepted, it reads an enrolled RFID credential and passes its verification
-result to CSL. This is intended only for authorized users, enrolled credentials,
-and approved systems. The language should receive a simple verification result,
-such as an authorized credential identity or a rejection, rather than expose
-raw RFID access to every rule.
-
-### Planned CSL features
-
-* Event and log-source monitoring with `watch` and `source`.
-* Rule inputs that identify a `target`, a `require`d capability, and an
-  `ability` or `sequence` to run.
-* Event aggregation with `count`, `by`, and `within`.
-* Alerting and controlled response intents with `alert`, `inspect`, `isolate`,
-  and `execute`.
-* Optional RFID/CAD authorization verification before protected operations.
-
-### CSL keyword trackerz  
-
-The checked items are recognized by the current scanner. They still need parser
-rules and runtime behavior before they become usable CSL statements.
-
-- [x] `watch` (`WATCH`) — declares an event-monitoring rule.
-- [x] `ability` (`ABILITY`) — declares a named ability.
-- [x] `target` (`TARGET`) — specifies the target of an ability.
-- [x] `source` (`SOURCE`) — specifies an event or log source.
-- [x] `sequence` (`SEQUENCE`) — groups operation steps.
-- [x] `require` (`REQUIRE`) — declares a required capability.
-- [x] `capability` (`CAPABILITY`) — introduces a capability reference.
-- [x] `count` (`COUNT`) — counts matching events.
-- [x] `by` (`BY`) — groups events by a field.
-- [x] `within` (`WITHIN`) — sets a query time window.
-- [x] `alert` (`ALERT`) — raises an alert.
-- [x] `inspect` (`INSPECT`) — requests an inspection of an approved target.
-- [x] `isolate` (`ISOLATE`) — requests isolation of an approved target.
-- [x] `execute` (`EXECUTE`) — requests execution of declared, authorized operations.
-
-### CSL implementation checklist
-
-- [x] Add CSL keyword token types and scanner recognition.
-- [x] Recognize the `@` token and parse declaration annotations (`@doc`, `@deprecated`).
-  Resource references such as `@auth_logs` remain unsupported.
-- [ ] Define the CSL grammar and abstract syntax tree for rules, sources,
-  capabilities, and sequences.
-- [ ] Parse CSL statements and report source locations for invalid syntax.
-- [ ] Validate targets, required capabilities, and allowed operations before
-  evaluation.
-- [ ] Implement event-source adapters and deterministic `count`, `by`, and
-  `within` evaluation.
-- [ ] Implement alerts and simulated `inspect`, `isolate`, and `execute`
-  results for development and testing.
-- [ ] Define an RFID/CAD adapter that provides only an authorization result to
-  the runtime, with enrolled-credential and audit requirements.
-- [ ] Add unit and integration tests for CSL tokenization, parsing,
-  authorization, and rejected operations.
-
 ### End-of-input token
 
 | Lexeme        | Token Type | Purpose                           |
 | ------------- | ---------- | --------------------------------- |
 | End of source | `EOF`      | Marks the end of the token stream |
-
-## Language Design Decisions
-
-### Agreed lexical rules
-
-These rules describe the scanner unless a row is explicitly marked pending.
-Token sequences below omit the final `EOF` for brevity. The grammar patterns
-are documentation, not regular expressions used by the implementation.
-
-| Area | Rule and concrete example | Implementation status |
-| --- | --- | --- |
-| Number | `42`, `3.14`; `[0-9]+(\.[0-9]+)?` | `NUMBER` with finite `f64` value |
-| String | `"hello"`, `""`, or quoted multiline text | `STRING` with contents excluding quotes |
-| Boolean | `true`, `false` | Keyword tokens; the parser creates Boolean AST literals |
-| Nil | `nil` | Keyword token; the parser creates a null AST literal |
-
-Numbers use floating-point rounding; tiny values may round to zero. Conversion
-failure or overflow to infinity is rejected. A number consisting of 400 `9`
-digits is an example rejection. Exact decimal arithmetic, arbitrary precision,
-and exponent notation are not supported as numeric literal forms.
-
-The decimal point belongs to a number only if a digit follows it:
-
-| Input | Tokens (excluding EOF) |
-| --- | --- |
-| `.5` | `DOT NUMBER(5)` |
-| `3.` | `NUMBER(3) DOT` |
-| `3.toString` | `NUMBER(3) DOT IDENTIFIER(toString)` |
-| `-2` | `MINUS NUMBER(2)` |
-| `123event` | `NUMBER(123) IDENTIFIER(event)`; no lexical error |
-
-Strings allow actual newlines and Unicode contents. There is **no source escape
-processing**: `"a\nb"` holds four characters (`a`, backslash, `n`, `b`), and a
-backslash does not protect a following quote. A multiline string's token reports
-its opening line; following tokens reflect newlines consumed within the string.
-
-### Identifiers
-
-The pattern is `[A-Za-z_][A-Za-z0-9_]*`: start with an ASCII letter or underscore,
-then use ASCII letters, digits, or underscores. Names are case-sensitive.
-`_host2`, `event123`, and `MyVariable` are identifiers. No explicit length limit
-is imposed, beyond available resources.
-
-The whole name is scanned before keyword lookup: `if` is reserved, while `iffy`
-and `If` are identifiers. `user-name` is two identifiers separated by `MINUS`;
-`123event` is the numeric/name sequence shown above. Neither is one identifier.
-
-### Comments
-
-`//` discards the remainder of a line, including a comment ending at EOF without
-a newline. It may follow code: `x // note` retains only the identifier before
-EOF. Inside strings, `"//"` and `"/* text */"` remain text. Block comments,
-nested comments, and docstring comment syntax are not supported.
-
-Lab 1 uses sidecars, so it does not need inline expectation comments. Its manifest
-omits `comment_prefix`; if later labs use inline mode, their prefix should be `//`.
 
 ## Whitespace and termination
 
@@ -848,6 +513,123 @@ Token(type=STRING, lexeme="a\\nb", literal=a\\nb, line=1)
 Every successful scan ends with exactly one `EOF`. Files ending with LF place
 EOF on the next line; a final newline is therefore significant to token positions.
 This output contract is frozen for Lab 1; format changes are recorded below.
+
+## Grammar
+
+The implemented expression grammar follows the
+[Lab 2 brief](docs/labs/lab2.md). Precedence increases from equality through
+primary expressions; assignment has the lowest precedence:
+
+```text
+expression → assignment
+assignment → IDENTIFIER "=" assignment | logicOr
+logicOr    → logicAnd ( "or" logicAnd )*
+logicAnd   → equality ( "and" equality )*
+equality   → comparison ( ( "!=" | "==" ) comparison )*
+comparison → term ( ( ">" | ">=" | "<" | "<=" ) term )*
+term       → factor ( ( "-" | "+" ) factor )*
+factor     → unary ( ( "/" | "*" ) unary )*
+unary      → ( "!" | "-" ) unary | call
+call       → primary ( "(" arguments? ")" )*
+arguments  → expression ( "," expression )*
+primary    → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER | "(" expression ")"
+
+expressionFile → expression ( ";" expression )* ";"? EOF
+expressionRepl → expression ";"? EOF
+
+program     → declaration* EOF
+declaration → annotation* varDecl | funDecl | statement
+annotation  → "@" IDENTIFIER ( "(" STRING? ")" )?
+funDecl     → "fun" IDENTIFIER "(" parameters? ")" block
+parameters  → IDENTIFIER ( "," IDENTIFIER )*
+varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
+statement   → printStmt | returnStmt | exprStmt | block | ifStmt | whileStmt | forStmt
+block       → "{" declaration* "}"
+printStmt   → "print" expression ";"
+returnStmt  → "return" expression? ";"
+exprStmt    → expression ";"
+ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
+whileStmt   → "while" "(" expression ")" statement
+forStmt     → "for" "(" ( annotation* varDecl | exprStmt | ";" )
+                  expression? ";"
+                  expression? ")" statement
+programRepl → ( annotation* varDecl | funDecl | statement | expression ";"? ) EOF
+```
+
+Branches and loop bodies are `statement`, not `declaration`, so
+`if (x) var y = 1;` is a static error; wrap a declaration in braces.
+Because a branch can itself be an `if`, `else if` needs no extra rule. A
+dangling `else` binds to the nearest unmatched `if`: the innermost
+`if_statement` call is the one still parsing when `else` arrives.
+`for` never reaches the evaluator. The parser desugars it into blocks and
+`while`, as described under [Control flow](#control-flow-and-functions).
+
+A call is a postfix operator applied to whatever expression precedes the `(`,
+not "a name followed by parentheses". So `f(1)(2)` calls the result of
+`f(1)`, and `(f)(1)` is the same call as `f(1)`. A function body is a block, so
+`fun f() print 1;` is a static error. Repeated parameter names, as in
+`fun f(a, a) {}`, are rejected statically. In postfix AST output a call prints
+its callee, its arguments, and then `call/N`, where N is the argument count:
+`f(1)(2, a or b)` prints `f 1.0 call/1 2.0 a b or call/2`. Logical operators
+print like binary ones: `a or b and c` prints `a b c and or`.
+
+Binary operators associate to the left: `10 - 3 - 2` prints
+`10.0 3.0 - 2.0 -`. Unary operators nest to the right: `--10` prints
+`10.0 - -`. Parentheses produce an explicit `group` node in the AST, but the printer omits
+the group marker because postfix order already preserves grouping. Thus
+`(1 + 2) * 3` prints `1.0 2.0 + 3.0 *`. Ordinary integral numbers
+print with `.0`, strings print their contents without quotes, booleans print `true` or
+`false`, and `nil` prints `nil`. These are tree representations, not results:
+even `1 / 0` is a valid expression to parse.
+
+In `--parse` and `--eval` modes, files may contain several expressions separated
+by semicolons, with an optional
+final semicolon. Newlines remain whitespace, so a file expression may span
+lines. The REPL accepts one complete expression per entry, also with an optional
+final semicolon; it does not collect multiline expressions. Print statements and
+variable declarations require a semicolon even in the default REPL. A REPL block
+must fit on one input line; its internal statements still require semicolons.
+Neither interface
+silently accepts trailing tokens. Empty or comment-only input in expression modes is an error, as
+in the laboratory examples, and repeated semicolons create empty expressions
+that are also rejected.
+
+Programs may be empty or contain only comments; both execute without output.
+In script mode, expression-statement values are discarded but still evaluated,
+so `1 / 0;` reports a runtime error. Only `print` writes program output.
+All script statements are parsed before any execute; syntax errors prevent
+the entire program from running.
+
+In expression modes, after a file parsing error, the parser skips through the next semicolon and
+tries the following expression. It collects diagnostics in source order and
+rejects the whole file if any expression failed. Without a semicolon, recovery
+reaches EOF. For example, `1 + ;` on line 1 followed by `2 * ;` on line 2
+reports both errors:
+
+```text
+[line 1] Error at ';': Expect expression.
+[line 2] Error at ';': Expect expression.
+```
+
+Program recovery also stops before an `@`, `fun`, `var`, `print`, `return`, `{`, `if`,
+`while`, or `for` statement starter
+and preserves a closing `}` for the block that owns it. A stray `}` at top level
+is diagnosed and consumed. Errors inside nested blocks are collected in source
+order; EOF before a closing brace reports `Expect '}' after block.`. Syntax errors
+anywhere reject the entire program, including earlier valid statements.
+
+Assignment associates to the right: `a = b = 7` stores `7` in both existing
+bindings and evaluates to `7`. Its postfix AST is `a b 7.0 = =`. Only a bare
+identifier is an assignment target; `(a) = 7` and `1 = 7` are static errors.
+Declarations are accepted in programs and the default REPL; `--parse` and
+`--eval` retain their expression-only interfaces. Unary `+`, `break`, anonymous functions, arrays,
+and CSL rules remain outside the grammar. Chained comparisons are parsed left to right; the evaluator
+checks operand types at runtime. The scanner's existing numeric and raw-string
+rules still apply: exponent syntax is unsupported, oversized numbers are
+rejected, and large or small values may print in scientific notation. AST string
+output preserves embedded newlines and backslashes without display escaping;
+token output escapes control characters and backslashes. A lexical error rejects scanning before
+the parser runs.
 
 ## Parser implementation
 
@@ -1131,7 +913,212 @@ CSL source uses `.csl`; the `.src` Lab 0 fixture is also interpreted as CSL.
 The default REPL satisfies the no-argument interface while keeping the
 earlier Lab 0 harness invocation working.
 
-### Intended syntax and deferred semantics
+## Declaration annotations
+
+Annotations are actual `@` syntax attached to a declaration in the AST. They
+record documentation and deprecation metadata for readers and future tools.
+They differ from `//` comments, which the scanner discards.
+
+```csl
+@deprecated("Use freshFruit instead")
+@doc("Legacy fruit name")
+var oldFruit = "banana";
+@doc("Current fruit") var freshFruit = "mango";
+print oldFruit; // banana: no warning or automatic behavior
+```
+
+| Annotation | Accepted forms | Meaning |
+| --- | --- | --- |
+| `deprecated` | `@deprecated`, `@deprecated()`, `@deprecated("message")` | Marks a declaration as discouraged, optionally recording a replacement message. |
+| `doc` | `@doc("description")` | Records documentation for a declaration. |
+
+Annotations precede `var` declarations at the top level, inside blocks, and in
+`for` initializers. Multiple different annotations attach to the next declaration
+in source order. Spaces, newlines, and comments may separate them; no semicolon
+separates an annotation from its declaration. A name may appear only once on a
+declaration. Names are case-sensitive identifiers and remain ordinary identifiers
+elsewhere. Arguments are raw string literals using CSL's existing string rules;
+expressions, named arguments, multiple arguments, and trailing commas are rejected.
+Empty strings are allowed. In the line-based REPL, enter the annotations and their
+whole declaration on the same input line.
+
+Both annotations are **metadata-only**: the evaluator runs initializers normally,
+keeps ordinary scope and assignment rules, and emits no warnings. Metadata stays
+on the declaration AST; it is not stored on runtime values, inherited by later
+declarations, or available through reflection. No declaration executes before
+the entire file passes parsing.
+
+Unknown names (including `@entry` and `@GLOBAL`), duplicates, malformed arguments,
+and annotations before statements, expressions, or blocks are static errors with
+line-numbered diagnostics on stderr and file exit 65. For example:
+
+```csl
+@entry var main;                 // invalid: unknown annotation
+@doc() var fruit;                // invalid: description is required
+@deprecated print "old";        // invalid: target must be a var declaration
+@deprecated @deprecated var x;   // invalid: duplicate annotation
+```
+
+Run `./run examples/annotations.csl` for a working example (prints `banana`,
+`mango`, and `5`). Invalid examples are executable rejection fixtures in
+[`tests/annotations/`](tests/annotations/). See the
+[annotation design](docs/annotations.md) for grammar and extension boundaries.
+`--tokenize` exposes `AT` tokens; `--parse` and `--eval` retain their expression-only
+interfaces and reject declarations, including annotated ones.
+
+Functions exist since Lab 5 Week 2, but annotations stay `var`-only:
+`@deprecated fun f() {}` is rejected with `Annotations must precede a 'var'
+declaration.`, and `fn` is an ordinary identifier. Function annotations, `@entry`
+auto-invocation, custom annotations, runtime reflection, and warning emission are
+unsupported future work. GLOBAL/LOCAL explanatory comments about variable scope
+are separate from language annotations.
+
+## Tests
+
+Run the six laboratory suites and annotation suite after building:
+
+```sh
+./build.sh
+python3 run_tests.py tests/lab0
+python3 run_tests.py tests/lab1
+python3 run_tests.py tests/lab2
+python3 run_tests.py tests/lab3
+python3 run_tests.py tests/lab4
+python3 run_tests.py tests/lab5
+python3 run_tests.py tests/annotations
+cargo test
+```
+
+The course harness is downloaded by CI from
+[`cmsc-124-harness/v1.1`](https://github.com/WhiteLicorice/cmsc-124-harness/blob/v1.1/run_tests.py)
+and is ignored locally. Lab 0 and Lab 1 retain their sidecar expectations.
+Lab 2 uses inline `// expect:` and `// expect error:` annotations. Lab 3 adds
+`// expect runtime error:` checks for runtime failures. Rust tests also
+check exact diagnostics, suppression of partial output, CLI arguments, and
+REPL continuation. Lab 4 tests plain file execution, explicit output, discarded
+values, variables, assignment order, redeclarations, nested lookup, shadowing,
+outward assignment, scope exit, and static/runtime errors. The manifest discovers
+all `.csl` fixtures, with inline expectations and no execution flag. REPL
+integration tests check scope restoration after success and errors. Lab 5
+tests every `if` branch, truthy and falsey conditions, a missing `else`,
+`else if` chains, the dangling `else`, nested conditionals, `while` and `for`
+loops (including zero iterations, empty clauses, and loop-variable scope), and
+static and runtime errors. Untaken branches and skipped loop bodies contain
+`1 / 0`, so a test fails if they run. Week 2 adds `and`/`or` result values,
+precedence, and short-circuiting (a skipped operand divides by zero, assigns,
+or calls a printing function); calls with zero and several arguments, argument
+order, function values, local parameters, fresh per-call scope, the
+lexical-scope distinguishing test, recursion, mutual recursion, functions as
+arguments, and arity, non-callable, and malformed-declaration errors. Closure
+fixtures show escaping counters with independent state, captured parameters,
+shared scopes, a closure outliving its block, and loop capture. Week 3 tests
+early returns, returned counters, native results and errors, and recovery
+from a call-depth error. CI runs all six
+laboratory suites, the annotation suite, and `cargo test`.
+
+## Language Design Decisions
+
+### Agreed lexical rules
+
+These rules describe the scanner unless a row is explicitly marked pending.
+Token sequences below omit the final `EOF` for brevity. The grammar patterns
+are documentation, not regular expressions used by the implementation.
+
+| Area | Rule and concrete example | Implementation status |
+| --- | --- | --- |
+| Number | `42`, `3.14`; `[0-9]+(\.[0-9]+)?` | `NUMBER` with finite `f64` value |
+| String | `"hello"`, `""`, or quoted multiline text | `STRING` with contents excluding quotes |
+| Boolean | `true`, `false` | Keyword tokens; the parser creates Boolean AST literals |
+| Nil | `nil` | Keyword token; the parser creates a null AST literal |
+
+Numbers use floating-point rounding; tiny values may round to zero. Conversion
+failure or overflow to infinity is rejected. A number consisting of 400 `9`
+digits is an example rejection. Exact decimal arithmetic, arbitrary precision,
+and exponent notation are not supported as numeric literal forms.
+
+The decimal point belongs to a number only if a digit follows it:
+
+| Input | Tokens (excluding EOF) |
+| --- | --- |
+| `.5` | `DOT NUMBER(5)` |
+| `3.` | `NUMBER(3) DOT` |
+| `3.toString` | `NUMBER(3) DOT IDENTIFIER(toString)` |
+| `-2` | `MINUS NUMBER(2)` |
+| `123event` | `NUMBER(123) IDENTIFIER(event)`; no lexical error |
+
+Strings allow actual newlines and Unicode contents. There is **no source escape
+processing**: `"a\nb"` holds four characters (`a`, backslash, `n`, `b`), and a
+backslash does not protect a following quote. A multiline string's token reports
+its opening line; following tokens reflect newlines consumed within the string.
+
+### Identifiers
+
+The pattern is `[A-Za-z_][A-Za-z0-9_]*`: start with an ASCII letter or underscore,
+then use ASCII letters, digits, or underscores. Names are case-sensitive.
+`_host2`, `event123`, and `MyVariable` are identifiers. No explicit length limit
+is imposed, beyond available resources.
+
+The whole name is scanned before keyword lookup: `if` is reserved, while `iffy`
+and `If` are identifiers. `user-name` is two identifiers separated by `MINUS`;
+`123event` is the numeric/name sequence shown above. Neither is one identifier.
+
+### Comments
+
+`//` discards the remainder of a line, including a comment ending at EOF without
+a newline. It may follow code: `x // note` retains only the identifier before
+EOF. Inside strings, `"//"` and `"/* text */"` remain text. Block comments,
+nested comments, and docstring comment syntax are not supported.
+
+Lab 1 uses sidecars, so it does not need inline expectation comments. Its manifest
+omits `comment_prefix`; if later labs use inline mode, their prefix should be `//`.
+
+## Cyber Sequence Language (CSL)
+
+The current interpreter supports replay from JSON Lines, capability grants, and
+simulated response records. See [Event replay](#event-replay) for syntax and examples.
+
+### Planned CSL features
+
+- Live event-source adapters for monitoring approved systems.
+- Optional RFID/CAD authorization verification using enrolled credentials.
+
+### CSL keyword tracker
+
+The checked items are recognized by the scanner and used by watch or ability declarations.
+
+- [x] `watch` (`WATCH`) — declares an event-monitoring rule.
+- [x] `ability` (`ABILITY`) — declares a named ability.
+- [x] `target` (`TARGET`) — specifies the target of an ability.
+- [x] `source` (`SOURCE`) — specifies an event or log source.
+- [x] `sequence` (`SEQUENCE`) — groups operation steps.
+- [x] `require` (`REQUIRE`) — declares a required capability.
+- [x] `capability` (`CAPABILITY`) — introduces a capability reference.
+- [x] `count` (`COUNT`) — counts matching events.
+- [x] `by` (`BY`) — groups events by a field.
+- [x] `within` (`WITHIN`) — sets a query time window.
+- [x] `alert` (`ALERT`) — raises an alert.
+- [x] `inspect` (`INSPECT`) — requests an inspection of an approved target.
+- [x] `isolate` (`ISOLATE`) — requests isolation of an approved target.
+- [x] `execute` (`EXECUTE`) — requests execution of declared, authorized operations.
+
+### CSL implementation checklist
+
+- [x] Add CSL keyword token types and scanner recognition.
+- [x] Recognize the `@` token and parse declaration annotations (`@doc`, `@deprecated`).
+  Resource references such as `@auth_logs` remain unsupported.
+- [x] Define the CSL grammar and abstract syntax tree for rules, sources,
+  capabilities, and sequences.
+- [x] Parse CSL statements and report source locations for invalid syntax.
+- [x] Validate watch references and required capability grants before replay.
+- [x] Evaluate `count`, `by`, and `within` deterministically over recorded events.
+- [ ] Implement live event-source adapters.
+- [x] Implement alerts and simulated `inspect`, `isolate`, and `execute`
+  results for development and testing.
+- [ ] Define an RFID/CAD adapter that provides only an authorization result to
+  the runtime, with enrolled-credential and audit requirements.
+- [x] Test CSL tokenization, parsing, replay, and capability checks.
+
+## Intended syntax and deferred semantics
 
 CSL is intended to be dynamically typed. Rust's static types describe the scanner
 and parser implementation, not an implemented CSL type system. For example,
@@ -1154,9 +1141,9 @@ and escaped token records are now implemented.
 The Lab 1 scope is the scanner, diagnostics, tests, and documentation. Lab 2 adds
 expression parsing, operator precedence, AST printing, and parser diagnostics.
 Expression runtime values, evaluation, print statements, and expression
-statements, variables, assignment, and nested blocks are implemented. CSL rule evaluation and
-RFID/CAD integration remain future work. Recognizing `watch` or `inspect` does not implement monitoring or
-inspection.
+statements, variables, assignment, and nested blocks are implemented. Watch rules
+can replay recorded events. Live event-source adapters and RFID/CAD integration
+remain future work.
 
 ## File Structure
 
