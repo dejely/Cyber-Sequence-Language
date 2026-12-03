@@ -1,1 +1,4 @@
 .vercel
+/public/playground/csl.js
+/public/playground/csl_bg.wasm
+/public/playground/examples.json
