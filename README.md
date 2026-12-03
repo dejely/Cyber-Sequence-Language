@@ -5,7 +5,7 @@
   <p>
     <a href="https://cybersequence.vercel.app/">Website</a> ·
     <a href="https://cybersequence.vercel.app/#quickstart">Docs</a> ·
-    <a href="https://github.com/dejely/Cyber-Sequence-Language/issues/77">Playground (planned)</a> ·
+    <a href="https://cybersequence.vercel.app/playground/">Playground</a> ·
     <a href="https://github.com/dejely/Cyber-Sequence-Language/issues/78">VS Code extension (planned)</a>
   </p>
 </div>
