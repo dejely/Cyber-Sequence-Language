@@ -21,7 +21,7 @@ pub trait Callable: fmt::Display {
     /// Runs the callable on arguments already evaluated at the call site.
     fn call(
         &self,
-        interpreter: &mut Interpreter,
+        interpreter: &mut Interpreter<'_>,
         arguments: Vec<Value>,
         call_site: &Token,
     ) -> Result<Value, RuntimeError>;
@@ -67,7 +67,7 @@ impl Callable for Function {
 
     fn call(
         &self,
-        interpreter: &mut Interpreter,
+        interpreter: &mut Interpreter<'_>,
         arguments: Vec<Value>,
         _call_site: &Token,
     ) -> Result<Value, RuntimeError> {
@@ -118,7 +118,7 @@ impl Callable for NativeFunction {
 
     fn call(
         &self,
-        _interpreter: &mut Interpreter,
+        _interpreter: &mut Interpreter<'_>,
         arguments: Vec<Value>,
         call_site: &Token,
     ) -> Result<Value, RuntimeError> {

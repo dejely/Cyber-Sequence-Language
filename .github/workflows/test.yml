@@ -17,3 +17,5 @@ jobs:
       - run: python3 run_tests.py tests/lab5
       - run: python3 run_tests.py tests/annotations
       - run: cargo test
+      - run: bash docs-site/build-playground.sh
+      - run: node docs-site/test-playground.cjs

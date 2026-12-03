@@ -1,19 +1,9 @@
 //! CLI entry point for scripts, the earlier expression modes, and the REPL.
 
-mod environment;
-mod evaluator;
-mod expr;
-mod function;
-mod parser;
-mod repl;
-mod scanner;
-mod stmt;
-mod token;
-mod value;
-mod watch;
-
-use parser::Parser;
-use scanner::Scanner;
+use cmsc124_interpreter::evaluator::Interpreter;
+use cmsc124_interpreter::parser::Parser;
+use cmsc124_interpreter::scanner::Scanner;
+use cmsc124_interpreter::{repl, runner, watch};
 
 enum FileMode {
     Tokenize,
@@ -61,11 +51,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     };
-    let options = if matches!(mode, FileMode::Execute) {
-        watch::Options::parse(&args[2..])?
-    } else {
-        watch::Options::default()
-    };
+    if matches!(mode, FileMode::Execute) {
+        let options = watch::Options::parse(&args[2..])?;
+        let source = std::fs::read_to_string(filename)?;
+        let input = std::io::stdin().lock();
+        if let Err(error) = runner::execute(source, options, input, std::io::stdout()) {
+            eprintln!("{error}");
+            std::process::exit(error.exit_code());
+        }
+        return Ok(());
+    }
+
     let source = std::fs::read_to_string(filename)?;
 
     // Finish scanning before printing, so an error leaves stdout empty.
@@ -76,38 +72,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::process::exit(65);
         }
     };
-    let mut interpreter = evaluator::Interpreter::default();
-    if matches!(mode, FileMode::Execute) {
-        match Parser::new(tokens).parse_program() {
-            Ok(program) => {
-                if !program.watches.is_empty() || !program.abilities.is_empty() {
-                    if !program.statements.is_empty() {
-                        eprintln!("A watch file accepts only watch and ability declarations.");
-                        std::process::exit(65);
-                    }
-                    let input = std::io::stdin().lock();
-                    let output = std::io::stdout().lock();
-                    if let Err(error) =
-                        watch::replay(&program.watches, &program.abilities, options, input, output)
-                    {
-                        eprintln!("{error}");
-                        std::process::exit(70);
-                    }
-                    return Ok(());
-                }
-                for statement in program.statements {
-                    if let Err(message) = interpreter.execute(&statement) {
-                        eprintln!("{message}");
-                        std::process::exit(70);
-                    }
-                }
-            }
-            Err(message) => {
-                eprintln!("{message}");
-                std::process::exit(65);
-            }
-        }
-    } else if matches!(mode, FileMode::Parse | FileMode::Evaluate) {
+    if matches!(mode, FileMode::Parse | FileMode::Evaluate) {
+        let mut interpreter = Interpreter::default();
         // Parse the whole file before printing, keeping syntax failures silent.
         match Parser::new(tokens).parse_all() {
             Ok(expressions) => {

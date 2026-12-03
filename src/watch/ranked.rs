@@ -160,7 +160,7 @@ impl Callable for RankedFunction {
 
     fn call(
         &self,
-        _interpreter: &mut Interpreter,
+        _interpreter: &mut Interpreter<'_>,
         args: Vec<Value>,
         site: &Token,
     ) -> Result<Value, RuntimeError> {
@@ -218,7 +218,7 @@ pub(super) fn run(
 
 struct AbilityExecution {
     activation: Rc<RefCell<Activation>>,
-    interpreter: Interpreter,
+    interpreter: Interpreter<'static>,
     scope: SharedEnvironment,
 }
 

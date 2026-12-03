@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Run Cyber Sequence Language scripts and replay sample events in your browser.">
+  <title>CSL Playground</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/playground/playground.css">
+  <script type="module" src="/playground/playground.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#source">Skip to CSL source</a>
+  <main class="playground">
+    <header class="playground-header">
+      <a class="brand" href="/" aria-label="CSL documentation">
+        <span class="brand-icon"><img src="/csl-pixel-logo.png" alt="" width="2172" height="724"></span>
+        <span><strong>CSL</strong><small>Documentation</small></span>
+      </a>
+      <a href="/#quickstart">Quick start</a>
+    </header>
+    <h1>Playground</h1>
+    <p>Run a CSL script or replay recorded events in your browser.</p>
+
+    <div class="playground-controls">
+      <label for="example">Example</label>
+      <select id="example" disabled>
+        <option value="script">Basic script</option>
+        <option value="watch">Failed sign-in watch</option>
+      </select>
+      <button id="run" type="button" disabled>Run</button>
+      <span id="run-status" role="status"></span>
+    </div>
+
+    <div class="playground-grid">
+      <div class="playground-column">
+        <div class="playground-panel">
+          <label for="source">CSL source</label>
+          <textarea id="source" rows="14" maxlength="262144" spellcheck="false" autocapitalize="off" autocomplete="off" disabled></textarea>
+        </div>
+        <div class="playground-panel">
+          <label for="events">Event input <small>JSON Lines</small></label>
+          <textarea id="events" rows="6" maxlength="262144" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Optional for scripts" disabled></textarea>
+        </div>
+      </div>
+      <div class="playground-column">
+        <section class="playground-panel" aria-labelledby="output-heading">
+          <h2 id="output-heading">Output</h2>
+          <pre id="output" tabindex="0">Run a program to see its output.</pre>
+        </section>
+        <section class="playground-panel" aria-labelledby="diagnostics-heading">
+          <h2 id="diagnostics-heading">Diagnostics</h2>
+          <pre id="diagnostics" tabindex="0">No diagnostics.</pre>
+        </section>
+      </div>
+    </div>
+    <noscript><p>Enable JavaScript to run CSL in your browser.</p></noscript>
+  </main>
+</body>
+</html>
