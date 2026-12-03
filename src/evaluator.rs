@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::fmt;
+use std::io::{self, Write};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
@@ -12,17 +13,17 @@ use crate::stmt::Stmt;
 use crate::token::{Literal, Token, TokenType};
 use crate::value::Value;
 
-/// A failure detected while evaluating; the token supplies the line number.
+/// A failure detected while evaluating; a source token supplies the line number when available.
 #[derive(Debug)]
 pub struct RuntimeError {
-    operator: Token,
+    operator: Option<Token>,
     message: String,
 }
 
 impl RuntimeError {
     pub(crate) fn new(operator: &Token, message: impl Into<String>) -> Self {
         Self {
-            operator: operator.clone(),
+            operator: Some(operator.clone()),
             message: message.into(),
         }
     }
@@ -30,11 +31,14 @@ impl RuntimeError {
 
 impl fmt::Display for RuntimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Some(operator) = &self.operator else {
+            return f.write_str(&self.message);
+        };
         write!(
             f,
             "[line {}] Runtime error at '{}': {}",
-            self.operator.line(),
-            self.operator.lexeme(),
+            operator.line(),
+            operator.lexeme(),
             self.message
         )
     }
@@ -43,13 +47,20 @@ impl fmt::Display for RuntimeError {
 const MAX_CALL_DEPTH: usize = 128;
 
 /// Owns the bindings shared by every statement and expression in a session.
-pub struct Interpreter {
+pub struct Interpreter<'output> {
     environment: SharedEnvironment,
     call_depth: usize,
+    output: Box<dyn Write + 'output>,
 }
 
-impl Default for Interpreter {
+impl Default for Interpreter<'_> {
     fn default() -> Self {
+        Self::with_output(io::stdout())
+    }
+}
+
+impl<'output> Interpreter<'output> {
+    pub(crate) fn with_output(output: impl Write + 'output) -> Self {
         let mut globals = Environment::default();
         for native in [NativeFunction::Len, NativeFunction::TypeOf] {
             globals.define(native.name(), Value::Callable(Rc::new(native)));
@@ -57,11 +68,10 @@ impl Default for Interpreter {
         Self {
             environment: Rc::new(RefCell::new(globals)),
             call_depth: 0,
+            output: Box::new(output),
         }
     }
-}
 
-impl Interpreter {
     pub(crate) fn child_scope(&self) -> SharedEnvironment {
         Environment::enclosed(Rc::clone(&self.environment))
     }
@@ -187,7 +197,13 @@ impl Interpreter {
                 };
                 self.environment.borrow_mut().define(name.lexeme(), value);
             }
-            Stmt::Print(expression) => println!("{}", self.evaluate(expression)?),
+            Stmt::Print(expression) => {
+                let value = self.evaluate(expression)?;
+                writeln!(self.output, "{value}").map_err(|error| RuntimeError {
+                    operator: None,
+                    message: format!("Could not write program output: {error}"),
+                })?;
+            }
             Stmt::Return(expression) => {
                 let value = match expression {
                     Some(expression) => self.evaluate(expression)?,
