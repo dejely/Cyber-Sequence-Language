@@ -6,6 +6,7 @@
   <meta name="description" content="Run Cyber Sequence Language scripts and replay sample events in your browser.">
   <title>CSL Playground</title>
   <link rel="icon" type="image/png" href="/favicon.png">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/playground/playground.css">
   <script type="module" src="/playground/playground.js"></script>
@@ -18,7 +19,17 @@
         <span class="brand-icon"><img src="/csl-pixel-logo.png" alt="" width="2172" height="724"></span>
         <span><strong>CSL</strong><small>Documentation</small></span>
       </a>
-      <a href="/#quickstart">Quick start</a>
+      <div class="playground-header-actions">
+        <a href="/#quickstart">Quick start</a>
+        <label class="theme-control" hidden>
+          <span>Theme</span>
+          <select data-theme-select>
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+      </div>
     </header>
     <h1>Playground</h1>
     <p>Run a CSL script or replay recorded events in your browser.</p>
