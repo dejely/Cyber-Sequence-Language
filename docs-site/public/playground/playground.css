@@ -16,6 +16,16 @@
 
 .playground-header .brand { margin: 0; }
 
+.playground-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.playground-header-actions > a { white-space: nowrap; }
+
 .playground h1 {
   font-size: clamp(2.3rem, 6vw, 3.4rem);
   letter-spacing: -.06em;
@@ -38,16 +48,16 @@
   font: inherit;
   min-height: 40px;
   padding: 4px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   border-radius: 5px;
   color: var(--ink);
-  background: var(--white);
+  background: var(--surface);
 }
 
 .playground-controls button {
-  border-color: var(--green);
-  background: var(--green);
-  color: var(--white);
+  border-color: var(--filled);
+  background: var(--filled);
+  color: var(--on-filled);
   font-weight: 700;
   cursor: pointer;
 }
@@ -74,19 +84,20 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  color: #effbf1;
-  background: #172a23;
+  color: var(--panel-ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 9px;
 }
 
 .playground-panel :is(label, h2) {
   font: 650 .85rem/1.4 var(--mono);
   padding: 10px 14px;
-  background: #20352c;
+  background: var(--panel-header);
   border-radius: 9px 9px 0 0;
 }
 
-.playground-panel small { margin-left: .35em; color: #c3dacd; }
+.playground-panel small { margin-left: .35em; color: var(--panel-muted); }
 
 .playground-panel :is(textarea, pre) {
   display: block;
@@ -101,7 +112,7 @@
 }
 
 .playground-panel textarea { resize: vertical; }
-.playground-panel textarea::placeholder { color: #aec4ba; }
+.playground-panel textarea::placeholder { color: var(--panel-muted); }
 .playground-panel pre { max-height: 24rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .playground-panel :is(textarea, pre):focus-visible { outline-offset: -3px; }
 
