@@ -8,6 +8,9 @@
     "vscode": "^1.75.0"
   },
   "categories": ["Programming Languages"],
+  "keywords": ["csl", "syntax highlighting"],
+  "icon": "icons/csl.png",
+  "homepage": "https://cybersequence.vercel.app/",
   "files": ["syntaxes/csl.tmLanguage.json", "icons/csl.png"],
   "repository": {
     "type": "git",
