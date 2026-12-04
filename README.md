@@ -6,7 +6,7 @@
     <a href="https://cybersequence.vercel.app/">Website</a> ·
     <a href="https://cybersequence.vercel.app/#quickstart">Docs</a> ·
     <a href="https://cybersequence.vercel.app/playground/">Playground</a> ·
-    <a href="https://github.com/dejely/Cyber-Sequence-Language/issues/78">VS Code extension (planned)</a>
+    <a href="https://marketplace.visualstudio.com/items?itemName=dejely.csl-language">VS Code extension</a>
   </p>
 </div>
 
@@ -161,16 +161,23 @@ fixture retains its `.src` filename, but contains ordinary CSL source.
 The packages in `editors/` associate `.csl` files with CSL. Run the setup
 commands from the repository root.
 
+Install [Cyber Sequence Language](https://marketplace.visualstudio.com/items?itemName=dejely.csl-language) from
+the VS Code Marketplace, or run the following command.
+
+```sh
+code --install-extension dejely.csl-language
+```
+
 The [VS Code source](editors/vscode/) can be previewed in an Extension Development Host.
 
 ```sh
 code --extensionDevelopmentPath="$PWD/editors/vscode" examples/lab5/sign_in_summary.csl
 ```
 
-To install it in your regular VS Code profile, build and install the VSIX:
+To build and install a VSIX from source, run these commands.
 
 ```sh
-(cd editors/vscode && npx @vscode/vsce package --out /tmp/csl-language.vsix)
+(cd editors/vscode && npx @vscode/vsce package --skip-license --out /tmp/csl-language.vsix)
 code --install-extension /tmp/csl-language.vsix
 ```
 
